@@ -10,7 +10,7 @@
 
 # shellcheck source=target-vm.sh
 source "$PG_HARNESS/target-vm.sh" # for vm_enable_kvm and the work directory
-PG_HAOS_VERSION=${PG_HAOS_VERSION:-18.5}
+PG_HAOS_VERSION=${PG_HAOS_VERSION:-18.4}
 PG_HAOS_PORT=${PG_HAOS_PORT:-2223}
 # HAOS has a read-only root; /mnt/data is the writable data partition.
 export PG_REMOTE_HOME=/mnt/data/pg

@@ -159,6 +159,15 @@ class FillTest(unittest.TestCase):
         self.assertTrue(keyed["in_scope"])
         self.assertFalse(F.case_for(TEMPLATES[2], "jwt", "homoglyph", rng, "z")["in_scope"])
 
+    def test_hex_of_hex_is_out_of_scope(self):
+        rng = C.new_rng(15)
+        for _ in range(20):
+            c = F.case_for(TEMPLATES[1], "hex_secret", "hex", rng, "x")
+            self.assertEqual(c["transform"], "hex_digits")
+            self.assertFalse(c["in_scope"])
+        c = F.case_for(TEMPLATES[1], "github", "hex", rng, "y")
+        self.assertEqual(c["transform"], "hex")
+
     def test_two_placeholders_both_filled(self):
         tpl = {"id": "t", "text": "a={{SECRET}} b={{SECRET}}"}
         c = F.case_for(tpl, "github", "plain", C.new_rng(9), "x")

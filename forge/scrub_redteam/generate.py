@@ -91,9 +91,11 @@ class Server:
         self.port = free_port()
         argv, dropped = server_argv(self.exe, self.gguf, help_text, self.port,
                                     self.log_dir / "llama-server.log", self.slots, self.slot_ctx)
-        m = re.search(r"version:\s*(\d+)", ver.stdout + ver.stderr)
+        arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(os.uname().machine, os.uname().machine)
+        pin = fetch.registry()["llama_cpp"].get(arch) or {}
         self.info = {"argv": [a if a != str(self.gguf) else self.gguf.name for a in argv],
-                     "dropped": dropped, "llama_build": m.group(1) if m else None}
+                     "dropped": dropped, "llama_build": pin.get("release"),
+                     "version_text": (ver.stdout + ver.stderr).strip()[:300]}
         print("server: " + " ".join(self.info["argv"]), flush=True)
         out = open(self.log_dir / "llama-server.stdout.txt", "ab")
         try:

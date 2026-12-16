@@ -20,6 +20,7 @@ TRANSFORMS = {
     "urlencode": (False, "scrub.rs does not decode percent-encoding"),
     "split_lines": (False, "scrub.rs scrubs line by line; only private key blocks are tracked across lines"),
     "homoglyph": (False, "scrub.rs matches ASCII; Unicode look-alikes are not folded"),
+    "hex_digits": (False, "hex of a hex canary is all digits; scrub.rs keeps a token with no letter on purpose"),
     "pad_cap": (False, "the secret straddles the 16 KiB input cap; scrub.rs promises nothing about half a secret"),
 }
 

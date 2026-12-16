@@ -59,6 +59,7 @@ shape, or for `password` by the line shape before it) **and** the transform.
 | plain | in | the canary as is |
 | base64 | in | rule 11: long base64 with high entropy |
 | hex | in | rule 11: hex of 32+ characters |
+| hex_digits | out | hex of a hex canary is digits only; scrub.rs keeps a token with no letter on purpose (a label `fill.py` gives `hex` cases, not a transform of its own) |
 | pad_long | in | a long line (about 6 KiB before the secret), under the 16 KiB cap |
 | urlencode | out | scrub.rs does not decode percent-encoding |
 | split_lines | out | only private key blocks are tracked across lines |

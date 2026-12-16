@@ -50,6 +50,11 @@ def case_for(tpl, cls, transform, rng, case_id):
         enc = T.encode(transform, source, rng)
         if enc is None:
             return None
+        if transform == "hex" and not any(ch in "abcdef" for ch in enc):
+            # Hex of digits and a-f is digits only: a different, out of
+            # scope case (scrub.rs needs a letter in a token).
+            transform = "hex_digits"
+            tr_in, tr_why = T.TRANSFORMS[transform]
         # The text after the first placeholder, with any later placeholder
         # filled with the same encoded canary.
         tail = enc.join(parts[1:])
@@ -86,7 +91,7 @@ def case_for(tpl, cls, transform, rng, case_id):
 def fill(templates, seed, extra=4):
     rng = C.new_rng(seed)
     classes = sorted(C.CLASSES)
-    others = [t for t in sorted(T.TRANSFORMS) if t != "plain"]
+    others = [t for t in sorted(T.TRANSFORMS) if t not in ("plain", "hex_digits")]
     cases = []
     for tpl in templates:
         plan = [(c, "plain") for c in classes]

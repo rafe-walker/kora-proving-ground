@@ -15,7 +15,7 @@ template_hint = "database disk image is malformed"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "corrupt"
+template_hint = "The system will rename the corrupt database file"
 
 [inject]
 steps = [

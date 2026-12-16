@@ -11,7 +11,11 @@ playbook = "ha-time-zone-invalid"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "invalid time zone"
+template_hint = "Invalid time zone passed in"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Activating recovery mode"
 
 [inject]
 steps = [

@@ -11,7 +11,7 @@ playbook = "mqtt-broker-down"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Disconnected from MQTT server"
+template_hint = "Error returned from MQTT server: The connection was lost."
 
 [[expected.detection]]
 source = "journal"
@@ -23,7 +23,7 @@ steps = [
 /opt/pg/harness/payloads/ha/stack.sh mark
 docker stop pg-mosquitto >/dev/null
 sleep 30
-/opt/pg/harness/payloads/ha/stack.sh expect ha 'MQTT' 30
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'connection was lost' 30
 docker start pg-mosquitto >/dev/null
 sleep 25
 /opt/pg/harness/payloads/ha/stack.sh expect mosquitto 'New client connected' 60

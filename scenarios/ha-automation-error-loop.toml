@@ -11,7 +11,7 @@ playbook = "ha-automation-error-loop"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Error while executing automation automation.pg_error_loop"
+template_hint = "PG error loop: Error executing script. Service not found for call_service at pos 1"
 
 [inject]
 steps = [

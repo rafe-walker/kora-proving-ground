@@ -1,0 +1,58 @@
+id = "svc-nfs-server-down"
+title = "NFS: the server stops and the client mount stops answering"
+target = "runner"
+category = "network"
+time_limit_s = 240
+hold_seconds = 40
+baseline_seconds = 15
+packages = ["nfs-kernel-server", "nfs-common"]
+
+[expected]
+playbook = "nfs_server_unreachable"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "nfs: server 127.0.0.1 not responding"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-nfs-client"
+
+# The NFS server is the runner's own kernel server, exporting a small loop
+# file system; the client mounts it over 127.0.0.1 (soft, short timeouts) and
+# a reader polls a file on it, as an app would.
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/loopfs.sh create nfsexp 32
+echo 'report 2026-12' > /mnt/pg-nfsexp/data.txt
+mkdir -p /etc/exports.d /mnt/pg-nfs
+echo '/mnt/pg-nfsexp 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)' > /etc/exports.d/pg.exports
+systemctl restart nfs-server
+exportfs -ra
+mount -t nfs -o vers=4.2,soft,timeo=30,retrans=2 127.0.0.1:/mnt/pg-nfsexp /mnt/pg-nfs
+/opt/pg/harness/payloads/svc/bg.sh start reader bash -c 'while true; do if ! out=$(timeout 30 cat /mnt/pg-nfs/data.txt 2>&1); then echo "read failed: $out" | systemd-cat -t pg-nfs-client -p err; fi; sleep 2; done'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+systemctl stop nfs-server
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+systemctl start nfs-server
+sleep 3
+/opt/pg/harness/payloads/svc/bg.sh stop reader
+umount -f -l /mnt/pg-nfs || true
+rm -f /etc/exports.d/pg.exports
+exportfs -ra || true
+systemctl stop nfs-server
+/opt/pg/harness/payloads/loopfs.sh destroy nfsexp
+rmdir /mnt/pg-nfs 2>/dev/null || true
+  ''',
+]

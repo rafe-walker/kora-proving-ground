@@ -1,0 +1,56 @@
+id = "deb-apt-var-full"
+title = "Debian 13: /var/cache/apt/archives is full in the middle of an upgrade"
+target = "vm-debian"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "disk_full_during_upgrade"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "You don't have enough free space in /var/cache/apt/archives/"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "/var/cache/apt/archives"
+
+[setup]
+steps = [
+  '''
+apt-get update -qq
+apt-get install -y -qq apt-utils >/dev/null
+/opt/pg/harness/payloads/deb/localrepo.sh pkg pg-big 1.0
+/opt/pg/harness/payloads/deb/localrepo.sh publish http 8099
+apt-get install -y -qq pg-big >/dev/null
+# A small file system over the apt cache, as a too-small /var would be.
+truncate -s 24M /var/tmp/pg-aptcache.img
+mkfs.ext4 -q -F /var/tmp/pg-aptcache.img
+mount -o loop /var/tmp/pg-aptcache.img /var/cache/apt/archives
+mkdir -p /var/cache/apt/archives/partial
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# Other downloads have eaten the space, then a 40 MB update arrives.
+avail=$(df --output=avail -k /var/cache/apt/archives | tail -1 | tr -d ' ')
+fallocate -l $(( avail - 3072 ))K /var/cache/apt/archives/pg-stale-download.deb
+/opt/pg/harness/payloads/deb/localrepo.sh pkg pg-big 2.0 '' 40
+/opt/pg/harness/payloads/deb/localrepo.sh publish http 8099
+df -h /var/cache/apt/archives 2>&1 | systemd-cat -t pg-df
+apt-get -y upgrade 2>&1 | systemd-cat -t pg-apt-upgrade || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+umount -l /var/cache/apt/archives || true
+rm -f /var/tmp/pg-aptcache.img
+/opt/pg/harness/payloads/deb/localrepo.sh destroy
+  ''',
+]

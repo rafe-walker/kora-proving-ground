@@ -1,0 +1,58 @@
+id = "fed-rpmdb-corrupt"
+title = "Fedora 45: the rpm database is corrupted, then rebuilt and restored"
+target = "vm-fedora"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "rpmdb_corrupt"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "malformed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-rpm"
+
+[setup]
+steps = [
+  '''
+rpm -qa | wc -l > /var/tmp/pg-rpm-count
+cp -a /usr/lib/sysimage/rpm /var/tmp/pg-rpmdb-backup
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+db=/usr/lib/sysimage/rpm/rpmdb.sqlite
+# Scribble over a few pages in the middle, as a bad shutdown or disk might.
+dd if=/dev/urandom of="$db" bs=4096 seek=4 count=16 conv=notrunc status=none
+rm -f "$db-shm"
+rpm -qa 2>&1 | tail -n 20 | systemd-cat -t pg-rpm || true
+rpm -q bash 2>&1 | systemd-cat -t pg-rpm || true
+rpm -V coreutils 2>&1 | head -n 20 | systemd-cat -t pg-rpm || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+# First what an admin tries: rebuild. If the count is still wrong, restore the backup.
+rpm --rebuilddb 2>&1 | systemd-cat -t pg-rpm-rebuilddb || true
+want=$(cat /var/tmp/pg-rpm-count)
+got=$(rpm -qa 2>/dev/null | wc -l || true)
+if [[ $got != "$want" ]]; then
+  echo "rebuild kept $got of $want packages; restoring the backup" | systemd-cat -t pg-rpm-repair
+  rm -rf /usr/lib/sysimage/rpm
+  cp -a /var/tmp/pg-rpmdb-backup /usr/lib/sysimage/rpm
+  restorecon -R /usr/lib/sysimage/rpm || true
+  rpm --rebuilddb 2>&1 | systemd-cat -t pg-rpm-rebuilddb || true
+fi
+echo "rpmdb has $(rpm -qa | wc -l) packages" | systemd-cat -t pg-rpm-repair
+rm -rf /var/tmp/pg-rpmdb-backup /var/tmp/pg-rpm-count
+  ''',
+]

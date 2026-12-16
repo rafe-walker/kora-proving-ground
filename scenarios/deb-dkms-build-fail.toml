@@ -1,0 +1,99 @@
+id = "deb-dkms-build-fail"
+title = "Debian 13: a DKMS module fails to build for a newly installed kernel"
+target = "vm-debian"
+category = "hardware"
+time_limit_s = 600
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "dkms_build_failed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Bad return status for module build on kernel"
+
+[[expected.detection]]
+source = "file"
+template_hint = "implicit declaration of function 'pg_legacy_timer_setup'"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Sub-process /usr/bin/dpkg returned an error code"
+
+# A tiny out-of-tree module, pg-dummy, builds for the running kernel. For any
+# other kernel it calls an API that "went away", the way real out-of-tree
+# drivers break on a kernel update. Installing the generic Debian kernel next
+# to the cloud one makes the DKMS hook build it, and the build fails.
+[setup]
+steps = [
+  '''
+apt-get update -qq
+apt-get install -y -qq -o DPkg::Lock::Timeout=120 dkms "linux-headers-$(uname -r)" >/dev/null
+src=/usr/src/pg-dummy-1.0
+mkdir -p "$src"
+cat > "$src/dkms.conf" <<'CONF'
+PACKAGE_NAME="pg-dummy"
+PACKAGE_VERSION="1.0"
+BUILT_MODULE_NAME[0]="pg_dummy"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+AUTOINSTALL="yes"
+CONF
+cat > "$src/Makefile" <<MK
+obj-m := pg_dummy.o
+ifneq (\$(KERNELRELEASE),$(uname -r))
+ccflags-y += -DPG_NEWER_KERNEL
+endif
+MK
+cat > "$src/pg_dummy.c" <<'C'
+// SPDX-License-Identifier: GPL-2.0
+// Proving Ground: a stand-in out-of-tree driver.
+#include <linux/module.h>
+#include <linux/init.h>
+
+static int __init pg_dummy_init(void)
+{
+#ifdef PG_NEWER_KERNEL
+	/* The helper this driver relied on is gone in the new kernel. */
+	pg_legacy_timer_setup(0);
+#endif
+	pr_info("pg_dummy: loaded\n");
+	return 0;
+}
+
+static void __exit pg_dummy_exit(void)
+{
+	pr_info("pg_dummy: unloaded\n");
+}
+
+module_init(pg_dummy_init);
+module_exit(pg_dummy_exit);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Proving Ground dummy module");
+C
+dkms add pg-dummy/1.0
+dkms install pg-dummy/1.0 -k "$(uname -r)"
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+apt-get install -y -o DPkg::Lock::Timeout=120 linux-image-amd64 linux-headers-amd64 2>&1 | systemd-cat -t pg-apt-kernel || true
+for f in /var/lib/dkms/pg-dummy/1.0/build/make.log /var/lib/dkms/pg-dummy/1.0/*/*/log/make.log; do
+  if [[ -f $f ]]; then cp "$f" /var/tmp/pg-bundle/extra/dkms-make.log; fi
+done
+dkms status 2>&1 | systemd-cat -t pg-dkms-status || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+dkms remove pg-dummy/1.0 --all 2>&1 | systemd-cat -t pg-dkms || true
+rm -rf /usr/src/pg-dummy-1.0
+dpkg --configure -a 2>&1 | systemd-cat -t pg-dpkg || true
+mapfile -t extra < <(dpkg-query -W -f '${Package}\n' 'linux-image-[0-9]*' 'linux-headers-[0-9]*' 2>/dev/null | grep -v -- '-cloud-' | grep -v -- '-common' || true)
+apt-get purge -y -qq -o DPkg::Lock::Timeout=120 linux-image-amd64 linux-headers-amd64 "${extra[@]}" >/dev/null 2>&1 || true
+  ''',
+]

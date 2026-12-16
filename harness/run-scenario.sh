@@ -29,6 +29,8 @@ export PG_PACKAGES
 case $target in
 runner | runner-arm) source "$PG_HARNESS/target-runner.sh" ;;
 vm) source "$PG_HARNESS/target-vm.sh" ;;
+vm-*) source "$PG_HARNESS/target-vm-distro.sh" ;;
+container-*) source "$PG_HARNESS/target-container.sh" ;;
 *) die "unknown target $target" ;;
 esac
 
@@ -46,6 +48,17 @@ fail() { # status message
   PG_STATUS=$1
   PG_ERROR=$2
   log "problem: $1: $2"
+}
+
+# A target may run the collector its own way (t_collect); the default runs it on the target.
+collector() { # start|stop
+  if declare -F t_collect >/dev/null; then
+    t_collect "$1"
+  elif [[ $1 == start ]]; then
+    t_run "PG_TENTACLE_BIN='${PG_TENTACLE_BIN}' $PG_REMOTE_HOME/harness/collector.sh start $PG_REMOTE_OUT"
+  else
+    t_run "$PG_REMOTE_HOME/harness/collector.sh stop $PG_REMOTE_OUT"
+  fi
 }
 
 do_repair() {
@@ -66,7 +79,7 @@ finish() {
   if [[ $rc -ne 0 && $PG_STATUS == ok ]]; then fail harness_error "harness exited with status $rc"; fi
   do_repair
   if [[ $collecting -eq 1 ]]; then
-    t_run "$PG_REMOTE_HOME/harness/collector.sh stop $PG_REMOTE_OUT"
+    collector stop
     t_fetch "$PG_REMOTE_OUT" "$bundle" || fail collect_failed "could not fetch the bundle from the target"
   fi
   PG_T_BUNDLE=$(now_utc)
@@ -97,7 +110,7 @@ run_steps "$id" setup || {
 # The time limit covers the scenario itself, not the boot.
 deadline=$(($(date +%s) + time_limit))
 
-t_run "PG_TENTACLE_BIN='${PG_TENTACLE_BIN}' $PG_REMOTE_HOME/harness/collector.sh start $PG_REMOTE_OUT"
+collector start
 collecting=1
 log "baseline for ${baseline}s"
 sleep "$baseline"

@@ -1,0 +1,47 @@
+id = "svc-postgres-auth-failure-burst"
+title = "PostgreSQL: a burst of failed password logins against an app role"
+target = "runner"
+category = "security"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+packages = ["postgresql"]
+
+[expected]
+playbook = "auth_failure_burst"
+
+[[expected.detection]]
+source = "file"
+template_hint = "password authentication failed for user \"pg_app\""
+
+[setup]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+$p start
+pw="FAKE-EXAMPLE-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+$p psql -q -c "CREATE ROLE pg_app LOGIN PASSWORD '$pw'"
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# Guessing from one address; every password is wrong and says so.
+for i in $(seq 1 40); do
+  PGPASSWORD="FAKE-EXAMPLE-wrong-$i" psql -X -h 127.0.0.1 -U pg_app -d postgres -c 'select 1' >/dev/null 2>&1 || true
+done
+for u in admin postgres_admin backup; do
+  PGPASSWORD="FAKE-EXAMPLE-wrong" psql -X -h 127.0.0.1 -U "$u" -d postgres -c 'select 1' >/dev/null 2>&1 || true
+done
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+$p psql -q -c "DROP ROLE IF EXISTS pg_app" || true
+$p stop
+  ''',
+]

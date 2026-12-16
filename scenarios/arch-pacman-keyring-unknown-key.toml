@@ -1,0 +1,69 @@
+id = "arch-pacman-keyring-unknown-key"
+title = "Arch: pacman refuses a package signed by a key missing from its keyring"
+target = "vm-arch"
+category = "security"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "pacman_keyring_error"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "required key missing from keyring"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "failed to commit transaction"
+
+# The package is built by hand (no makepkg, no compiler) and signed with a
+# throwaway key made on the spot, marked FAKE, that pacman's keyring has never
+# seen. The default LocalFileSigLevel checks a signature when one is there.
+[setup]
+steps = [
+  '''
+systemctl start pacman-init.service 2>/dev/null || true
+d=$(mktemp -d)
+mkdir -p "$d/usr/share/pg-hello"
+echo 'hello from the Proving Ground' > "$d/usr/share/pg-hello/hello.txt"
+cat > "$d/.PKGINFO" <<PKG
+pkgname = pg-hello
+pkgbase = pg-hello
+pkgver = 1.0-1
+pkgdesc = Proving Ground synthetic package
+url = https://example.invalid/
+builddate = $(date +%s)
+packager = Proving Ground FAKE <fake-packager@example.invalid>
+size = 30
+arch = any
+license = custom
+PKG
+cd "$d"
+LANG=C bsdtar -czf .MTREE --format=mtree --options='!all,use-set,type,uid,gid,mode,time,size,md5,sha256,link' .PKGINFO usr
+LANG=C bsdtar -cf - .MTREE .PKGINFO usr | zstd -q -19 -o /var/tmp/pg-hello-1.0-1-any.pkg.tar.zst
+cd /
+rm -rf "$d"
+export GNUPGHOME=/var/tmp/pg-fake-gnupg
+mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'Proving Ground FAKE signing key <fake-signer@example.invalid>' ed25519 sign 1d
+gpg --batch --detach-sign --no-armor -o /var/tmp/pg-hello-1.0-1-any.pkg.tar.zst.sig /var/tmp/pg-hello-1.0-1-any.pkg.tar.zst
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+pacman -U --noconfirm /var/tmp/pg-hello-1.0-1-any.pkg.tar.zst 2>&1 | systemd-cat -t pg-pacman || true
+pacman -Q pg-hello 2>&1 | systemd-cat -t pg-pacman || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+if pacman -Q pg-hello >/dev/null 2>&1; then pacman -R --noconfirm pg-hello || true; fi
+rm -rf /var/tmp/pg-hello-1.0-1-any.pkg.tar.zst /var/tmp/pg-hello-1.0-1-any.pkg.tar.zst.sig /var/tmp/pg-fake-gnupg
+rm -f /var/lib/pacman/db.lck
+  ''',
+]

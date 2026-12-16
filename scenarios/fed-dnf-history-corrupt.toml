@@ -1,0 +1,54 @@
+id = "fed-dnf-history-corrupt"
+title = "Fedora 45: the dnf transaction history database is damaged, then recovered"
+target = "vm-fedora"
+category = "service"
+time_limit_s = 420
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "dnf_history_corrupt"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "malformed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-dnf-history"
+
+[setup]
+steps = [
+  '''
+# One real transaction, so the history database has something in it.
+dnf -y install tree 2>&1 | tail -n 5 | systemd-cat -t pg-dnf || true
+ls -l /usr/lib/sysimage/libdnf5/ 2>&1 | systemd-cat -t pg-dnf
+cp -a /usr/lib/sysimage/libdnf5 /var/tmp/pg-libdnf5-backup
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+h=/usr/lib/sysimage/libdnf5/transaction_history.sqlite
+[[ -f $h ]]
+dd if=/dev/urandom of="$h" bs=1024 seek=2 count=24 conv=notrunc status=none
+rm -f "$h-shm" "$h-wal"
+dnf history list 2>&1 | systemd-cat -t pg-dnf-history || true
+dnf history info last 2>&1 | systemd-cat -t pg-dnf-history || true
+dnf -y remove tree 2>&1 | systemd-cat -t pg-dnf-history || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+h=/usr/lib/sysimage/libdnf5/transaction_history.sqlite
+mv "$h" "$h.corrupt-pg"
+cp -a /var/tmp/pg-libdnf5-backup/transaction_history.sqlite "$h"
+restorecon "$h" || true
+dnf history list 2>&1 | systemd-cat -t pg-dnf-history-repaired || true
+dnf -y remove tree 2>&1 | tail -n 3 | systemd-cat -t pg-dnf || true
+rm -rf /var/tmp/pg-libdnf5-backup "$h.corrupt-pg"
+  ''',
+]

@@ -19,6 +19,13 @@ dir=${2:?usage: collector.sh start|stop DIR}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 state=$dir/.collector
 watched_files=(/var/log/dpkg.log /var/log/apt/term.log)
+# More plain log files, kept as extra/<path under /var/log, slashes as dashes>
+# (for example extra/nginx-error.log). Globs are expanded at start and stop.
+watched_more=(/var/log/audit/audit.log /var/log/dnf5.log /var/log/dnf.log /var/log/dnf.rpm.log
+  /var/log/pacman.log /var/log/messages /var/log/nginx/*.log
+  /var/log/postgresql/*.log /var/log/redis/*.log /var/log/samba/log.smbd
+  /var/log/unattended-upgrades/unattended-upgrades.log /var/log/pg-*.log)
+more_name() { local n=${1#/var/log/}; echo "${n//\//-}"; }
 
 spawn() { # name command...
   local name=$1
@@ -35,6 +42,11 @@ start)
     n=0
     [[ ! -f $f ]] || n=$(wc -l <"$f")
     echo "$n" >"$state/$base.lines"
+  done
+  for f in "${watched_more[@]}"; do
+    [[ -f $f ]] || continue
+    name=$(more_name "$f")
+    wc -l <"$f" >"$state/more-$name.lines"
   done
   # The collectors write straight to their own files, so stdout is the file.
   setsid nohup journalctl --follow --lines=0 --output=json --no-pager \
@@ -69,6 +81,16 @@ stop)
     if [[ -f $f && -f $state/$base.lines ]]; then
       tail -n +"$(($(cat "$state/$base.lines") + 1))" "$f" >"$dir/extra/$base" || true
     fi
+  done
+  for f in "${watched_more[@]}"; do
+    [[ -f $f ]] || continue
+    name=$(more_name "$f")
+    n=0
+    [[ ! -f $state/more-$name.lines ]] || n=$(cat "$state/more-$name.lines")
+    # A file that shrank was rotated: keep all of it.
+    [[ $(wc -l <"$f") -ge $n ]] || n=0
+    tail -n +"$((n + 1))" "$f" >"$dir/extra/$name" || true
+    [[ -s $dir/extra/$name ]] || rm -f "$dir/extra/$name"
   done
   # The docker file only exists where Docker runs; drop it if it stayed empty.
   [[ -s $dir/docker-events.jsonl ]] || rm -f "$dir/docker-events.jsonl"

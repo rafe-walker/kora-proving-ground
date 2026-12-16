@@ -1,0 +1,48 @@
+id = "deb-kmod-bad-param"
+title = "Debian 13: a kernel module refuses to load because of a bad option"
+target = "vm-debian"
+category = "hardware"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "kmod_load_failed"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "invalid for parameter"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "could not insert"
+
+[inject]
+steps = [
+  '''
+mod="" param=""
+for cand in dummy:numdummies bonding:max_bonds; do
+  if modinfo "${cand%%:*}" >/dev/null 2>&1; then mod=${cand%%:*} param=${cand#*:}; break; fi
+done
+[[ -n $mod ]]
+echo "$mod" > /var/tmp/pg-kmod
+modprobe -r "$mod" 2>/dev/null || true
+# A typo in a modprobe.d option file, as left by an admin.
+echo "options $mod $param=pg-not-a-number" > /etc/modprobe.d/pg-bad.conf
+for i in 1 2 3; do
+  modprobe "$mod" 2>&1 | systemd-cat -t pg-modprobe || true
+  sleep 2
+done
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/modprobe.d/pg-bad.conf
+mod=$(cat /var/tmp/pg-kmod)
+modprobe "$mod" 2>&1 | systemd-cat -t pg-modprobe || true
+modprobe -r "$mod" 2>/dev/null || true
+rm -f /var/tmp/pg-kmod
+  ''',
+]

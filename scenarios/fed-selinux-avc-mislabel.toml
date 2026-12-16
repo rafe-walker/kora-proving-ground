@@ -1,0 +1,58 @@
+id = "fed-selinux-avc-mislabel"
+title = "Fedora 45: SELinux denies nginx a mislabelled directory; restorecon fixes it"
+target = "vm-fedora"
+category = "security"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 10
+
+[expected]
+playbook = "selinux_mislabel"
+
+[[expected.detection]]
+source = "file"
+template_hint = "avc:  denied"
+
+[[expected.detection]]
+source = "file"
+template_hint = "admin_home_t"
+
+[[expected.detection]]
+source = "file"
+template_hint = "(13: Permission denied)"
+
+[setup]
+steps = [
+  '''
+# The point of the scenario: SELinux must be enforcing.
+getenforce | tee /dev/stderr | grep -qx Enforcing
+dnf -y install nginx 2>&1 | tail -n 3 | systemd-cat -t pg-dnf || true
+systemctl enable --now nginx
+for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1/ && break; sleep 1; done
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# Content made in root's home and moved (not copied) keeps its admin_home_t label.
+mkdir -p /root/pg-site
+echo 'Proving Ground test page' > /root/pg-site/index.html
+mv /root/pg-site /usr/share/nginx/html/pg
+ls -Zd /usr/share/nginx/html/pg /usr/share/nginx/html/pg/index.html 2>&1 | systemd-cat -t pg-ls-z
+for i in $(seq 1 6); do
+  curl -s -o /dev/null -w 'GET /pg/index.html -> %{http_code}\n' http://127.0.0.1/pg/index.html | systemd-cat -t pg-curl || true
+  sleep 1
+done
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+restorecon -Rv /usr/share/nginx/html/pg 2>&1 | systemd-cat -t pg-restorecon
+curl -s -o /dev/null -w 'after restorecon: GET /pg/index.html -> %{http_code}\n' http://127.0.0.1/pg/index.html | systemd-cat -t pg-curl || true
+rm -rf /usr/share/nginx/html/pg
+systemctl disable --now nginx
+  ''',
+]

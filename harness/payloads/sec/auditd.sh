@@ -20,7 +20,7 @@ start)
   # A transient unit survives the end of this step; its output goes to the journal as audit-log.
   systemd-run --quiet --unit=pg-audit-fwd -p SyslogIdentifier=audit-log tail -n0 -F /var/log/audit/audit.log
   sleep 1
-  { systemctl is-active auditd; auditctl -s; } 2>&1 | systemd-cat -t pg-audit-status
+  { systemctl is-active auditd pg-audit-fwd; auditctl -s; } 2>&1 | tee /dev/stderr | systemd-cat -t pg-audit-status || true
   ;;
 rule)
   shift
@@ -28,7 +28,7 @@ rule)
   auditctl "${words[@]}" || echo "auditctl $* failed" >&2
   ;;
 status)
-  { systemctl is-active auditd pg-audit-fwd; auditctl -s; auditctl -l; } 2>&1 | systemd-cat -t pg-audit-status
+  { systemctl is-active auditd pg-audit-fwd; auditctl -s; auditctl -l; } 2>&1 | tee /dev/stderr | systemd-cat -t pg-audit-status || true
   ;;
 stop)
   auditctl -D >/dev/null 2>&1 || true

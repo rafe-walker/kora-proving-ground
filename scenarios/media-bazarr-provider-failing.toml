@@ -13,12 +13,12 @@ playbook = "subtitle_provider_failing"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Throttling podnapisi"
+template_hint = "Throttling subtitlecat"
 
 [inject]
 steps = [
   '''
-echo down > /var/tmp/pg-media/state/fakenet/podnapisi.mode
+echo down > /var/tmp/pg-media/state/fakenet/subs.mode
 logger -t pg-media "subtitle site now answers 503"
 python3 /opt/pg/harness/payloads/media/mapi.py bazarr search
   ''',
@@ -27,6 +27,6 @@ python3 /opt/pg/harness/payloads/media/mapi.py bazarr search
 [repair]
 steps = [
   '''
-echo ok > /var/tmp/pg-media/state/fakenet/podnapisi.mode
+echo ok > /var/tmp/pg-media/state/fakenet/subs.mode
   ''',
 ]

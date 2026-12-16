@@ -17,7 +17,7 @@ template_hint = "container die, name=pg-jellyfin"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "logging.default.json"
+template_hint = "Failed to load configuration from file"
 
 [inject]
 steps = [

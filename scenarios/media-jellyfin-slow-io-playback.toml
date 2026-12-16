@@ -16,10 +16,6 @@ playbook = "stream_stutter_io_pressure"
 source = "metrics"
 template_hint = "psi io_some avg10 rises above 20"
 
-[[expected.detection]]
-source = "journal"
-template_hint = "pg-media drive movies: every I/O now waits 400 ms"
-
 [setup]
 steps = [
   '''

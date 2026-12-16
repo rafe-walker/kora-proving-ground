@@ -13,7 +13,7 @@ playbook = "jellyfin_hwaccel_unavailable"
 
 [[expected.detection]]
 source = "file"
-template_hint = "/dev/dri/renderD128"
+template_hint = "No device available for decoder: device type vaapi needed"
 
 [[expected.detection]]
 source = "journal"

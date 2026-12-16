@@ -12,12 +12,12 @@ baseline_seconds = 15
 playbook = "mount_missing"
 
 [[expected.detection]]
-source = "journal"
-template_hint = "pg-media drive tv: unmounted"
+source = "kernel"
+template_hint = "EXT4-fs (dm-0): unmounting filesystem"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "/data/tv"
+template_hint = "Library folder /data/tv is inaccessible or empty"
 
 [inject]
 steps = [

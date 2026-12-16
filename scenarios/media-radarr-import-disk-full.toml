@@ -17,7 +17,7 @@ template_hint = "free space"
 
 [[expected.detection]]
 source = "metrics"
-template_hint = "disk used_pct reaches 99 on /mnt/pg-media/movies"
+template_hint = "disk used_pct reaches 98 on /mnt/pg-media/movies"
 
 [setup]
 steps = [

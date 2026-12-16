@@ -25,7 +25,8 @@ $S stop pg-jellyfin
 mkdir -p /var/tmp/pg-media/aside/jfdb
 cp -a "$(dirname "$db")"/jellyfin.db* /var/tmp/pg-media/aside/jfdb/
 # Scramble pages 2 to 60; page 1 (the header) stays, so SQLite opens the file.
-pagesize=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("pragma page_size").fetchone()[0])' "$db")
+# Read the page size without writing anything (no journal files owned by root).
+pagesize=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect("file:" + sys.argv[1] + "?mode=ro&immutable=1", uri=True).execute("pragma page_size").fetchone()[0])' "$db")
 python3 - "$db" "$pagesize" <<'PY'
 import os, sys
 path, ps = sys.argv[1], int(sys.argv[2])
@@ -50,6 +51,7 @@ db=$(find /var/tmp/pg-media/config/jellyfin/config -name jellyfin.db | head -n1)
 $S stop pg-jellyfin
 rm -f "$(dirname "$db")"/jellyfin.db*
 cp -a /var/tmp/pg-media/aside/jfdb/. "$(dirname "$db")/"
+chown -R 1000:1000 "$(dirname "$db")"
 $S start pg-jellyfin
 python3 /opt/pg/harness/payloads/media/mapi.py jf wait-up 180
   ''',

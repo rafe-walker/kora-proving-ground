@@ -27,7 +27,7 @@ a = mapi.Arr("sonarr")
 series = [s for s in a.req("GET", "/series") if s["tvdbId"] == 900001][0]
 ep = [e for e in a.req("GET", f"/episode?seriesId={series['id']}") if e["episodeNumber"] == 7][0]
 a.command("EpisodeSearch", episodeIds=[ep["id"]], limit=120)
-deadline = time.time() + 400
+deadline = time.time() + 240
 while time.time() < deadline:
     e = a.req("GET", f"/episode/{ep['id']}")
     if e.get("hasFile"):
@@ -35,7 +35,7 @@ while time.time() < deadline:
         break
     time.sleep(10)
 else:
-    mapi.say("sonarr: S01E07 not imported in time")
+    sys.exit("sonarr: S01E07 not imported in time")
 PY
   ''',
 ]

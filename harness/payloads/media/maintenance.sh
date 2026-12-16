@@ -41,21 +41,21 @@ PY
   say "idle check: active playback sessions=$playing, cpu pressure avg60=$cpu, io pressure avg60=$io (window check skipped: rehearsal)"
 }
 
-check_step() { # description, command...
-  local what=$1
+CHECK_LIMIT=${PGM_CHECK_LIMIT:-75}
+
+check_step() { # description, command... (retried for CHECK_LIMIT seconds)
+  local what=$1 deadline=$((SECONDS + CHECK_LIMIT))
   shift
-  for _ in $(seq 1 24); do
-    if "$@" >/dev/null 2>&1; then
+  while ((SECONDS < deadline)); do
+    if timeout 15 "$@" >/dev/null 2>&1; then
       say "check passed: $what"
       return 0
     fi
     sleep 5
   done
-  alert "check FAILED after 120s: $what"
+  alert "check FAILED after ${CHECK_LIMIT}s: $what"
   return 1
 }
-
-answers() { "${M[@]}" ready "$1" 5; }
 
 run() {
   local fail=${1:-} before=() s failed=()
@@ -107,7 +107,7 @@ run() {
   if [[ " ${before[*]} " == *" pg-qbittorrent "* ]]; then
     say "bring back: pg-qbittorrent"
     "$S" recreate pg-qbittorrent
-    if check_step "qbittorrent answering" answers qbittorrent; then
+    if check_step "qbittorrent answering" "${M[@]}" ready qbittorrent 10; then
       "${M[@]}" qbit start-all
       say "torrents resumed"
     else
@@ -118,7 +118,7 @@ run() {
     [[ " ${before[*]} " == *" $s "* ]] || continue
     say "bring back: $s"
     "$S" recreate "$s"
-    check_step "$s answering" answers "${s#pg-}" || failed+=("$s")
+    check_step "$s answering" "${M[@]}" ready "${s#pg-}" 10 || failed+=("$s")
   done
   check_step "jellyfin streaming a test file" "${M[@]}" jf play "The Testcard Matter" 3 --direct || failed+=(pg-jellyfin)
 
@@ -134,7 +134,7 @@ rollback() {
   say "rollback: restoring the pre-update config of $s"
   cp -a "$SNAP/${s#pg-}.config.xml" "$PGM_CFG/${s#pg-}/config.xml"
   "$S" recreate "$s"
-  check_step "$s answering after rollback" answers "${s#pg-}"
+  check_step "$s answering after rollback" "${M[@]}" ready "${s#pg-}" 10
   say "rollback of $s done"
 }
 

@@ -141,18 +141,23 @@ drive_op() { # name op [arg]
     pgm_log "drive $name: mounted again at $mnt"
     ;;
   fill)
+    # The filler sits in a root-owned folder, so an app that tidies its own
+    # folder (Jellyfin cleans its transcode folder) cannot delete it.
     local leave=${3:-0} avail
+    mkdir -p "$mnt/.pg-fill"
+    chown root:root "$mnt/.pg-fill"
+    chmod 755 "$mnt/.pg-fill"
     if [[ $leave -eq 0 ]]; then
-      dd if=/dev/zero of="$mnt/.pg-filler" bs=1M status=none 2>/dev/null || true
+      dd if=/dev/zero of="$mnt/.pg-fill/filler" bs=1M status=none 2>/dev/null || true
     else
       avail=$(df -B1 --output=avail "$mnt" | tail -n1)
-      fallocate -l $((avail - leave * 1024 * 1024)) "$mnt/.pg-filler"
+      fallocate -l $((avail - leave * 1024 * 1024)) "$mnt/.pg-fill/filler"
     fi
     sync -f "$mnt" || true
     pgm_log "drive $name: filled, $(df -h --output=avail "$mnt" | tail -n1 | tr -d ' ') left"
     ;;
   unfill)
-    rm -f "$mnt/.pg-filler"
+    rm -rf "$mnt/.pg-fill" "$mnt/.pg-filler"
     pgm_log "drive $name: filler removed"
     ;;
   *)
@@ -237,14 +242,14 @@ make_ca() {
     openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj "/CN=PG Proving Ground Test CA" \
       -keyout ca.key -out ca.pem 2>/dev/null
     openssl req -newkey rsa:2048 -nodes -subj "/CN=pg-fakenet" -keyout server.key -out server.csr 2>/dev/null
-    printf 'subjectAltName=DNS:skyhook.sonarr.tv,DNS:api.radarr.video,DNS:www.podnapisi.net\n' >san.ext
+    printf 'subjectAltName=DNS:skyhook.sonarr.tv,DNS:api.radarr.video,DNS:www.subtitlecat.com\n' >san.ext
     openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 3 \
       -extfile san.ext -out server.pem 2>/dev/null
     cat /etc/ssl/certs/ca-certificates.crt ca.pem >bundle.pem
     chmod 644 bundle.pem ca.pem server.pem
   )
   cp "$PGM_CA/server.pem" "$PGM_CA/server.key" "$PGM_STATE/fakenet/ca/"
-  echo ok >"$PGM_STATE/fakenet/podnapisi.mode"
+  echo ok >"$PGM_STATE/fakenet/subs.mode"
 }
 
 arr_config() { # dir port name key
@@ -316,7 +321,7 @@ general:
   use_sonarr: true
   use_radarr: true
   enabled_providers:
-  - podnapisi
+  - subtitlecat
   serie_default_enabled: true
   serie_default_profile: 1
   movie_default_enabled: true
@@ -430,7 +435,7 @@ svc_args() {
     ;;
   pg-bazarr)
     ARGS=("${common[@]}" "${lsio[@]}" "${ca[@]}" -e REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
-      --network "$NET_LAN" --ip "$IP_BAZARR" --add-host "www.podnapisi.net:$IP_META"
+      --network "$NET_LAN" --ip "$IP_BAZARR" --add-host "www.subtitlecat.com:$IP_META"
       -v "$PGM_CFG/bazarr:/config" "${media[@]}" "$IMG_BAZARR")
     ;;
   pg-jellyfin)

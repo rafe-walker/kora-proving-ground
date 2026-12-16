@@ -240,6 +240,15 @@ class Arr:
         say(f"{self.app}: command {name} still running after {limit}s")
         return c
 
+    def small_files_ok(self):
+        """Test-pattern releases are a few MB: drop the per-minute minimum sizes."""
+        defs = self.req("GET", "/qualitydefinition")
+        changed = [d for d in defs if d.get("minSize")]
+        for d in changed:
+            d["minSize"] = 0
+        if changed:
+            self.req("PUT", "/qualitydefinition/update", changed)
+
     def from_schema(self, kind, impl, fields, **top):
         schema = self.req("GET", f"/{kind}/schema")
         cands = [s for s in schema if s.get("implementation") == impl]
@@ -273,6 +282,12 @@ def setup_sonarr():
             enable=True,
             priority=1,
         )
+    a.small_files_ok()
+    # Season folders named like the library on disk ("Season 01").
+    naming = a.req("GET", "/config/naming")
+    if naming.get("seasonFolderFormat") != "Season {season:00}":
+        naming["seasonFolderFormat"] = "Season {season:00}"
+        a.req("PUT", f"/config/naming/{naming['id']}", naming)
     have = {s["tvdbId"] for s in a.req("GET", "/series")}
     for show in catalogue.SHOWS:
         if show["tvdbId"] in have:
@@ -303,6 +318,7 @@ def setup_radarr():
     wait_for(a.ready, "radarr", 300)
     if not a.req("GET", "/rootfolder"):
         a.req("POST", "/rootfolder", {"path": "/data/movies"})
+    a.small_files_ok()
     if not a.req("GET", "/downloadclient"):
         a.from_schema(
             "downloadclient",
@@ -781,7 +797,25 @@ def qbit_wait_state(name, states, limit=120):
                 return t["state"] in want
         return False
 
-    wait_for(ok, f"{rel['name']} to reach {states}", limit, 5)
+    try:
+        wait_for(ok, f"{rel['name']} to reach {states}", limit, 5)
+    except SystemExit:
+        qbit_diag(rel)
+        raise
+
+
+def qbit_diag(rel):
+    """Print what a stuck torrent sees: its trackers, the tracker's log, the seeder's view."""
+    q = QB()
+    for path in (f"/torrents/trackers?hash={rel['infohash']}", f"/sync/torrentPeers?hash={rel['infohash']}&rid=0", "/app/preferences"):
+        code, body = q.req("GET", path)
+        say(f"diag qbit {path}: {code} {body[:1500]}")
+    for cmd in (["docker", "logs", "--tail", "15", "pg-tracker"], ["docker", "exec", "pg-gluetun", "ip", "route"],
+                ["docker", "exec", "pg-wg", "wg", "show"], ["docker", "exec", "pg-wg", "iptables", "-t", "nat", "-S"]):
+        out = subprocess.run(cmd, capture_output=True, text=True)
+        say(f"diag {' '.join(cmd)}: {(out.stdout + out.stderr)[-1500:]}")
+    rc, out = seeder_api("GET", f"/torrents/trackers?hash={rel['infohash']}")
+    say(f"diag seeder trackers: {out[:800]}")
 
 
 # ------------------------------------------------------------------ main

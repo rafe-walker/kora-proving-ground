@@ -13,11 +13,11 @@ playbook = "indexer_down"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "PG Test Indexer"
+template_hint = "Unable to connect to indexer"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Connection refused"
+template_hint = "Host is unreachable"
 
 [inject]
 steps = [

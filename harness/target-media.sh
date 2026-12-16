@@ -18,6 +18,14 @@ PG_MEDIA_STACK=$PG_REMOTE_HOME/harness/payloads/media/stack.sh
 t_up() {
   PG_PACKAGES="${PG_PACKAGES:-} sqlite3 jq"
   export PG_PACKAGES
+  # The hosted runner lists a few third-party apt repositories the media target
+  # never uses; one answering 403 for a moment fails apt-get update and the
+  # whole run. If update fails, set those lists aside (this runner only).
+  if ! sudo apt-get update -qq; then
+    log "apt-get update failed; setting aside third-party apt lists the media target does not use"
+    sudo grep -lE 'packages\.microsoft\.com|ppa\.launchpadcontent\.net' /etc/apt/sources.list.d/* 2>/dev/null |
+      while read -r f; do sudo mv "$f" "$f.pg-aside"; done || true
+  fi
   runner_t_up
   log "target: the media stack on the runner"
   # Pulling, generating media and configuring every app takes a while.

@@ -13,7 +13,7 @@ playbook = "arr_health_warning"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "RSS sync enabled"
+template_hint = "IndexerRssCheck: No indexers available with RSS sync enabled"
 
 [inject]
 steps = [

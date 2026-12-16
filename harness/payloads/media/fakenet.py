@@ -10,7 +10,7 @@ Runs inside a python container on the runner, one role per container:
                                    (Gluetun's health target, only reachable through the VPN)
 
 Data lives in /srv/data (written by stack.sh): ca/, torrents/, releases.json,
-podnapisi.mode. Everything is synthetic; no request leaves the runner.
+subs.mode. Everything is synthetic; no request leaves the runner.
 """
 
 import json
@@ -57,9 +57,9 @@ class Base(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------- meta (443)
 
 
-def podnapisi_mode():
+def subs_mode():
     try:
-        with open(os.path.join(DATA, "podnapisi.mode"), encoding="utf-8") as fh:
+        with open(os.path.join(DATA, "subs.mode"), encoding="utf-8") as fh:
             return fh.read().strip() or "ok"
     except OSError:
         return "ok"
@@ -87,10 +87,12 @@ class Meta(Base):
                 movie = catalogue.movie_json(int(parts[2]))
                 return self.send_json(movie) if movie else self.send_json({"message": "not found"}, 404)
             return self.send_json([])
-        if host == "www.podnapisi.net":
-            if podnapisi_mode() == "down":
+        if host == "www.subtitlecat.com":
+            if subs_mode() == "down":
                 return self.send(503, "<html><body><h1>503 Service Unavailable</h1></body></html>", "text/html")
-            return self.send(404, "<html><body>not found</body></html>", "text/html")
+            # An empty result table: the search works and finds nothing.
+            return self.send(200, '<html><body><table class="sub-table"><tbody></tbody></table></body></html>',
+                             "text/html")
         return self.send_json({"message": "unknown host"}, 404)
 
     def do_POST(self):
@@ -192,7 +194,10 @@ class Indexer(Base):
 
 PEERS = {}  # info_hash -> {(ip, port): (last_seen, left)}
 LOCK = threading.Lock()
-INTERVAL = 15
+INTERVAL = 30
+# libtorrent re-announces far less often than the interval asks (its own minimum
+# applies), so a peer is kept until it says "stopped" or is silent this long.
+PEER_TTL = 1800
 
 
 def bencode(obj):
@@ -229,7 +234,7 @@ class Tracker(Base):
         now = time.time()
         with LOCK:
             swarm = PEERS.setdefault(info_hash, {})
-            for key in [k for k, v in swarm.items() if now - v[0] > 3 * INTERVAL]:
+            for key in [k for k, v in swarm.items() if now - v[0] > PEER_TTL]:
                 del swarm[key]
             if event == "stopped":
                 swarm.pop((ip, port), None)

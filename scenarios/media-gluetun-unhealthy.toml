@@ -1,6 +1,7 @@
 # The VPN server stops answering (its own firewall drops the WireGuard port):
-# Gluetun's health checks fail, Docker marks it unhealthy, and Gluetun restarts
-# the tunnel again and again.
+# Gluetun's own health checks fail and it restarts the tunnel. (Docker's health
+# check on the image did not flip to unhealthy in testing: Gluetun reports
+# healthy again as soon as the tunnel restarts.)
 id = "media-gluetun-unhealthy"
 title = "Media stack: Gluetun goes unhealthy and keeps restarting the VPN"
 target = "media"
@@ -13,12 +14,12 @@ baseline_seconds = 15
 playbook = "container_unhealthy"
 
 [[expected.detection]]
-source = "docker"
-template_hint = "container health_status: unhealthy, name=pg-gluetun"
+source = "journal"
+template_hint = "restarting VPN because it failed to pass the healthcheck"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "restarting VPN"
+template_hint = "[wireguard] Connecting to"
 
 [inject]
 steps = [

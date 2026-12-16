@@ -1,0 +1,13 @@
+# NVMe controller timeouts, abort, reset and I/O errors in the kernel's real format. Synthetic.
+# Format per line: <syslog level>message
+<4>nvme nvme0: I/O 417 QID 3 timeout, aborting
+<4>nvme nvme0: I/O 418 QID 3 timeout, aborting
+<4>nvme nvme0: Abort status: 0x0
+<4>nvme nvme0: Abort status: 0x0
+<4>nvme nvme0: I/O 417 QID 3 timeout, reset controller
+<4>nvme nvme0: Shutdown timeout set to 8 seconds
+<3>nvme nvme0: controller is down; will reset: CSTS=0xffffffff, PCI_STATUS=0xffff
+<3>I/O error, dev nvme0n1, sector 118736640 op 0x0:(READ) flags 0x80700 phys_seg 4 prio class 2
+<3>nvme nvme0: Disabling device after reset failure: -19
+<3>nvme0n1: Read-error on swap-device (259:0:118736648)
+<6>nvme nvme0: 8/0/0 default/read/poll queues

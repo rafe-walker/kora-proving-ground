@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "disk-vanished"
+playbook = "disk_vanished"
 
 [[expected.detection]]
 source = "kernel"

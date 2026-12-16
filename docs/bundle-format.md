@@ -75,7 +75,7 @@ target, so they stay true even when the scenario skews the target's clock.
   `container-*` targets (`kind: container`, `distro`, `init`, `libc`).
 - `result.status` is `ok` when the fault was injected and the run was recorded.
   Anything else (`inject_failed`, `repair_failed`, `time_limit`, `setup_failed`,
-  `harness_error`, `collect_failed`) tells the scorer to be careful with the bundle.
+  `harness_error`, `collect_failed`, `scrub_failed`) tells the scorer to be careful with the bundle.
 
 ## The log files
 
@@ -144,6 +144,18 @@ real bundles of run 49693349225, and now replaced:
   `GITHUB_TOKEN` environment value, an `Authorization:` header value, and private
   IPv4 addresses (`10.x`, `172.16/12`, `192.168.x`, `169.254.x`). The qemu user
   network `10.0.2.0/24` and the docker bridge `172.17.x` are not the runner's and stay.
+
+More rules: any MAC address except qemu's `52:54:00:*`, Hyper-V NIC GUIDs
+(`hv_netvsc` lines), the Hyper-V host build string, `DMI:` lines, runner names
+(`fv-az*`, `GitHub-Actions-N`, `Runner name:`), and any `_HOSTNAME` or
+"Hostname set to" value other than `pg-runner` / `pg-vm` (the name the machine
+had before the harness renamed it).
+
+The scrub **fails closed**: the logs are fetched into a staging directory
+outside the bundle, scrubbed there, and only then moved in. If the scrub fails,
+the bundle holds only `truth.json`, `meta.json` and `extra/truth-start.json`,
+with status `scrub_failed`. Rules never touch characters that JSON escapes
+(`\`, `"`), so scrubbed `journal.jsonl` stays valid JSON.
 
 Checked and left in on purpose: the default user name `runner` (every hosted
 runner has it), the throwaway hostnames `pg-runner` / `pg-vm`, public NTP

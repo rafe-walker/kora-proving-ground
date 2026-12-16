@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ssh-brute-force"
+playbook = "ssh_brute_force"
 
 [[expected.detection]]
 source = "journal"

@@ -1,0 +1,32 @@
+id = "hw-edac-uncorrected-replay"
+title = "An uncorrected memory error (EDAC UE) and a process killed for it, replayed"
+target = "vm"
+category = "memory"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "mce_edac"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'UE memory read error on CPU_SrcID#0_MC#0_Chan#0_DIMM#1'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'Memory failure: 0x7f001: Killing'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/hw/edac-ue.kmsg 1
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

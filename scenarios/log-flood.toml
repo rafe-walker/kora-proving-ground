@@ -7,7 +7,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "log-flood"
+playbook = "log_flood"
 
 [[expected.detection]]
 source = "journal"

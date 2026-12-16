@@ -7,7 +7,7 @@ hold_seconds = 25
 baseline_seconds = 10
 
 [expected]
-playbook = "container-unhealthy"
+playbook = "container_unhealthy"
 
 [[expected.detection]]
 source = "docker"

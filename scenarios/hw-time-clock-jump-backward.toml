@@ -1,0 +1,35 @@
+id = "hw-time-clock-jump-backward"
+title = "The clock jumps three hours backward with NTP stopped"
+target = "vm"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "clock_drift"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Time jumped backwards, rotating.'
+
+[inject]
+steps = [
+  '''
+systemctl stop systemd-timesyncd
+echo 10800 > /var/tmp/pg-back
+date -u -s "@$(( $(date +%s) - 10800 ))"
+for i in 1 2 3; do logger -t pg-after-jump "message $i after the clock went backward"; sleep 1; done
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+date -u -s "@$(( $(date +%s) + $(cat /var/tmp/pg-back) ))"
+systemctl start systemd-timesyncd
+logger -t pg-clock 'clock put back'
+  
+  ''',
+]

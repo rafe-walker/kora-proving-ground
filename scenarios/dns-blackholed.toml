@@ -8,7 +8,7 @@ hold_seconds = 0
 baseline_seconds = 10
 
 [expected]
-playbook = "dns-failure"
+playbook = "dns_failure"
 
 [[expected.detection]]
 source = "journal"

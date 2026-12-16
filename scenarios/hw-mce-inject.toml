@@ -1,0 +1,58 @@
+# The kernel in the cloud image may not allow injection in a guest. The step records which path ran (journal tag pg-mce); either way the kernel log carries the same [Hardware Error] lines.
+id = "hw-mce-inject"
+title = "A corrected machine check, injected with mce-inject (replayed if the VM kernel refuses)"
+target = "vm"
+category = "memory"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "mce_hardware_error"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = '[Hardware Error]'
+
+[setup]
+steps = [
+  '''
+apt-get install -y -qq mce-inject >/dev/null 2>&1 || echo 'mce-inject package not available' >&2
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+rc=1
+mount -t debugfs none /sys/kernel/debug 2>/dev/null || true
+if modprobe mce_inject 2>/dev/null && command -v mce-inject >/dev/null 2>&1; then
+  cat > /var/tmp/pg-mce <<'MCE'
+CPU 0 BANK 4
+STATUS 0x9c00004000010090
+MISC 0x86
+ADDR 0x1a2b3c000
+MCE
+  mce-inject /var/tmp/pg-mce 2>&1 | systemd-cat -t pg-mce || true
+  sleep 3
+  if dmesg | tail -n 60 | grep -q 'Hardware Error'; then rc=0; fi
+fi
+if [ "$rc" -eq 0 ]; then
+  logger -t pg-mce 'mce-inject: a real corrected machine check was injected'
+else
+  logger -t pg-mce 'mce-inject is not possible on this kernel: replaying the lines instead'
+  /opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/hw/mce.kmsg 1
+fi
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+  '''
+rm -f /var/tmp/pg-mce
+  ''',
+]

@@ -1,0 +1,47 @@
+id = "sec-suid-binary-in-tmp"
+title = "A copy of a shell gets the setuid bit in /tmp"
+target = "vm"
+category = "security"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "suid_in_tmp"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'key="pg_suid"'
+
+[[expected.detection]]
+source = "journal"
+template_hint = '/tmp/.pg-suid-shell'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh start
+/opt/pg/harness/payloads/sec/auditd.sh rule '-a always,exit -F arch=b64 -S chmod,fchmod -F a1&0x800 -k pg_suid'
+/opt/pg/harness/payloads/sec/auditd.sh rule '-a always,exit -F arch=b64 -S fchmodat -F a2&0x800 -k pg_suid'
+/opt/pg/harness/payloads/sec/auditd.sh rule '-a always,exit -F arch=b64 -S 452 -F a2&0x800 -k pg_suid'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+cp /bin/dash /tmp/.pg-suid-shell
+chmod u+s /tmp/.pg-suid-shell
+ls -l /tmp/.pg-suid-shell | systemd-cat -t pg-suid-check
+find /tmp -xdev -perm -4000 -type f 2>/dev/null | systemd-cat -t pg-suid-check
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh stop
+rm -f /tmp/.pg-suid-shell
+  ''',
+]

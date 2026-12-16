@@ -1,0 +1,32 @@
+id = "hw-nvme-timeout-reset-replay"
+title = "NVMe controller timeouts, abort, reset and I/O errors, replayed in the kernel's format"
+target = "vm"
+category = "disk"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "nvme_controller_reset"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'nvme nvme0: I/O 417 QID 3 timeout, aborting'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'controller is down; will reset'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/hw/nvme-timeouts.kmsg 1
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

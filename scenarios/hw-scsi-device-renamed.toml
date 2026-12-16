@@ -1,0 +1,39 @@
+id = "hw-scsi-device-renamed"
+title = "A disk goes offline and returns under a new device name (sdb becomes sdd)"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "disk_device_renamed"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = '[sdd] Attached SCSI disk'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'Synchronizing SCSI cache'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh rename-up
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh rename-go
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh down
+  ''',
+]

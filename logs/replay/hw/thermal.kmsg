@@ -1,0 +1,12 @@
+# CPU thermal throttling in the kernel's real format (therm_throt). Synthetic.
+# Format per line: <syslog level>message
+<4>CPU0: Core temperature above threshold, cpu clock throttled (total events = 1)
+<4>CPU4: Core temperature above threshold, cpu clock throttled (total events = 1)
+<4>CPU0: Package temperature above threshold, cpu clock throttled (total events = 1)
+<4>CPU4: Package temperature above threshold, cpu clock throttled (total events = 1)
+<4>CPU0: Core temperature above threshold, cpu clock throttled (total events = 7)
+<4>CPU0: Package temperature above threshold, cpu clock throttled (total events = 7)
+<5>CPU0: Core temperature/speed normal
+<5>CPU4: Core temperature/speed normal
+<5>CPU0: Package temperature/speed normal
+<5>CPU4: Package temperature/speed normal

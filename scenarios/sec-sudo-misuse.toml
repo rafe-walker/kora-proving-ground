@@ -1,0 +1,43 @@
+id = "sec-sudo-misuse"
+title = "A user outside sudoers tries sudo on /etc/shadow, with wrong passwords and then the right one"
+target = "vm"
+category = "security"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "sudo_misuse"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'pam_unix(sudo:auth): authentication failure'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'user NOT in sudoers'
+
+[setup]
+steps = [
+  '''
+useradd --create-home --shell /bin/bash pgmallory
+echo 'pgmallory:synthetic-password-not-used-2' | chpasswd
+  
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+printf 'wrong-pw-1\nwrong-pw-2\nwrong-pw-3\n' | su -s /bin/bash pgmallory -c 'sudo -S -k cat /etc/shadow' || true
+echo 'synthetic-password-not-used-2' | su -s /bin/bash pgmallory -c 'sudo -S -k cat /etc/shadow' || true
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+userdel --remove pgmallory || true
+  ''',
+]

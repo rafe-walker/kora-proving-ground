@@ -1,0 +1,39 @@
+id = "hw-scsi-timeout-reset-storm"
+title = "A SCSI disk swallows commands: a storm of timeouts and command aborts (scsi_debug aborts always succeed, so no bus reset)"
+target = "vm"
+category = "disk"
+time_limit_s = 360
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "disk_timeout_reset_storm"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'abort scheduled'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'retry aborted command'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh timeout-up
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh timeout-storm
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh down
+  ''',
+]

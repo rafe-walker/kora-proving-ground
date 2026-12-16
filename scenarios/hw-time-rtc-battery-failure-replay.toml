@@ -1,0 +1,39 @@
+id = "hw-time-rtc-battery-failure-replay"
+title = "The RTC battery died: CMOS checksum and time-reset lines at boot, replayed"
+target = "vm"
+category = "hardware"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rtc_battery_failure"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'setting system clock to 2000-01-01T00:00:00 UTC'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'low voltage detected'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'CMOS checksum error'
+
+[inject]
+steps = [
+  '''
+# Firmware text as a serial console would capture it, then the kernel's lines.
+printf 'CMOS checksum error - Defaults loaded\nPress F1 to continue, DEL to enter SETUP\nCMOS time and date not set\n' | systemd-cat -t pg-bios-post -p warning
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/hw/rtc-battery.kmsg 1
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

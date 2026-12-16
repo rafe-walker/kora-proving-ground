@@ -1,0 +1,47 @@
+# Replay of a smartctl -j snapshot series (synthetic disk, serial SYNTH0001). smartd lines are in smartd's own wording; the JSON snapshots go to the journal as smartctl-replay, and a stand-in smartctl prints the latest one while the replay runs.
+id = "hw-smart-reallocated-pending-climb"
+title = "SMART slowly getting worse: reallocated, pending and offline-uncorrectable sectors climb"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "smart_worsening"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Reallocated_Sector_Ct changed from'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Currently unreadable (pending) sectors'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Offline uncorrectable sectors'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py install-shim
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py smart-realloc --interval 3 --count 12
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py remove-shim
+  ''',
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

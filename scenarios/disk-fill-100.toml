@@ -8,7 +8,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "disk-full"
+playbook = "disk_full"
 
 [[expected.detection]]
 source = "journal"

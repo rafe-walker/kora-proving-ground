@@ -1,0 +1,48 @@
+id = "sec-nftables-ruleset-changed"
+title = "A new nftables table with a backdoor port is added through sudo"
+target = "vm"
+category = "security"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "firewall_rules_changed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'COMMAND=/usr/sbin/nft add rule inet pgbackdoor input tcp dport 31337 accept'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'key="pg_nft"'
+
+[setup]
+steps = [
+  '''
+apt-get install -y -qq nftables >/dev/null
+  ''',
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh start
+/opt/pg/harness/payloads/sec/auditd.sh rule '-w /usr/sbin/nft -p x -k pg_nft'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh status
+su -s /bin/bash pg -c 'sudo nft add table inet pgbackdoor'
+su -s /bin/bash pg -c 'sudo nft add chain inet pgbackdoor input { type filter hook input priority 0 \; }'
+su -s /bin/bash pg -c 'sudo nft add rule inet pgbackdoor input tcp dport 31337 accept'
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh stop
+nft delete table inet pgbackdoor || true
+  ''',
+]

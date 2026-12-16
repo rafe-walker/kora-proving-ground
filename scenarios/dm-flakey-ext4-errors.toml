@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "disk-io-errors"
+playbook = "disk_io_errors"
 
 [[expected.detection]]
 source = "kernel"

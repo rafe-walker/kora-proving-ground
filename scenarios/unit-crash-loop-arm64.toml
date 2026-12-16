@@ -7,7 +7,7 @@ hold_seconds = 30
 baseline_seconds = 10
 
 [expected]
-playbook = "unit-crash-loop"
+playbook = "unit_crash_loop"
 
 [[expected.detection]]
 source = "journal"

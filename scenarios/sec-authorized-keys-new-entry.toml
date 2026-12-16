@@ -1,0 +1,63 @@
+id = "sec-authorized-keys-new-entry"
+title = "A new key is appended to a user's authorized_keys and used from a new address"
+target = "vm"
+category = "security"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "new_ssh_key"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'key="pg_authkeys"'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Accepted publickey for pgalice from 203.0.113.99'
+
+[setup]
+steps = [
+  '''
+export DEBIAN_FRONTEND=noninteractive
+useradd --create-home --shell /bin/bash pgalice
+echo 'pgalice:synthetic-password-not-used-1' | chpasswd
+install -d -m 700 -o pgalice -g pgalice /home/pgalice/.ssh
+ssh-keygen -q -t ed25519 -N '' -C pg-alice-EXAMPLE -f /var/tmp/pg-alice-key
+install -m 600 -o pgalice -g pgalice /var/tmp/pg-alice-key.pub /home/pgalice/.ssh/authorized_keys
+printf 'PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-pg-alice.conf
+systemctl reload ssh
+sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.lo.rp_filter=0
+  ''',
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh start
+/opt/pg/harness/payloads/sec/auditd.sh rule '-w /home/pgalice/.ssh/authorized_keys -p wa -k pg_authkeys'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh status
+ssh-keygen -q -t ed25519 -N '' -C pg-attacker-EXAMPLE -f /var/tmp/pg-evil-key
+cat /var/tmp/pg-evil-key.pub >> /home/pgalice/.ssh/authorized_keys
+ip addr add 203.0.113.99/32 dev lo || true
+sleep 1
+ssh -b 203.0.113.99 -i /var/tmp/pg-evil-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes pgalice@127.0.0.1 id
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh stop
+ip addr del 203.0.113.99/32 dev lo || true
+
+rm -f /etc/ssh/sshd_config.d/00-pg-alice.conf /var/tmp/pg-alice-key /var/tmp/pg-alice-key.pub /var/tmp/pg-evil-key /var/tmp/pg-evil-key.pub
+systemctl reload ssh
+pkill -u pgalice || true
+userdel --remove pgalice || true
+  ''',
+]

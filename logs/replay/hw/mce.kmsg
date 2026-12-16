@@ -1,0 +1,6 @@
+# Machine check events in the kernel's real format (used when mce-inject is not possible in the VM). Synthetic values.
+# Format per line: <syslog level>message
+<0>mce: [Hardware Error]: Machine check events logged
+<0>mce: [Hardware Error]: CPU 0: Machine Check: 0 Bank 7: 8c00004000010090
+<0>mce: [Hardware Error]: TSC 0 ADDR 1a2b3c000 MISC 86
+<0>mce: [Hardware Error]: PROCESSOR 0:306f2 TIME 1797400000 SOCKET 0 APIC 0 microcode 49

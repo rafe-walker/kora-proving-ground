@@ -242,7 +242,7 @@ SCRUB_RULES = [
     ("runner-name", re.compile(rb"(?i)\b(?:fv-az[0-9a-z-]*|GitHub[ -]Actions[ -]\d+)"), b"REDACTED-RUNNER"),
     ("runner-name-field", re.compile(rb"(?i)\b(runner[ _]name[:=] *)[^\s\"\\,]+"), rb"\1REDACTED-RUNNER"),
     ("journal-hostname", re.compile(rb'("_HOSTNAME"\s*:\s*")(?!pg-runner"|pg-vm"|pg-ct"|homeassistant")[^"\\]*(")'), rb"\1REDACTED-HOST\2"),
-    ("hostname-set", re.compile(rb"(?i)((?:Hostname set to|Set hostname to) <)(?!pg-runner>|pg-vm>|pg-ct>|homeassistant>)[^>"\\\n]*(>)"), rb"\1REDACTED-HOST\2"),
+    ("hostname-set", re.compile(rb'(?i)((?:Hostname set to|Set hostname to) <)(?!pg-runner>|pg-vm>|pg-ct>|homeassistant>)[^>"\\\n]*(>)'), rb"\1REDACTED-HOST\2"),
     ("workspace-path", re.compile(rb"/home/runner/work/[^/\s\"]+/[^/\s\"]+"), b"/home/runner/work/REPO/REPO"),
     ("runner-agent", re.compile(rb"hosted-compute-agent"), b"runner-agent"),
     ("cloud-kernel", re.compile(rb"(\d+\.\d+\.\d+-\d+)-(?:azure|aws|gcp|gke)\b"), rb"\1-cloud"),

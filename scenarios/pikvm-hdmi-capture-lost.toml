@@ -8,7 +8,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "pikvm-capture-lost"
+playbook = "pikvm_capture_lost"
 
 [[expected.detection]]
 source = "journal"

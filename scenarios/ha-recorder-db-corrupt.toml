@@ -7,7 +7,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "ha-database-corrupt"
+playbook = "ha_database_corrupt"
 
 [[expected.detection]]
 source = "journal"

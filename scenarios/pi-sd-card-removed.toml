@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "rpi-sd-card-lost"
+playbook = "pi_sd_card_lost"
 
 [[expected.detection]]
 source = "kernel"

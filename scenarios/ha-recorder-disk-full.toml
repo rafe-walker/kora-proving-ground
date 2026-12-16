@@ -7,7 +7,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "ha-recorder-disk-full"
+playbook = "ha_recorder_disk_full"
 
 [[expected.detection]]
 source = "journal"

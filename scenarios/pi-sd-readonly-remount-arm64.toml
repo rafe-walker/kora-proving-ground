@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "rpi-root-readonly"
+playbook = "fs_readonly"
 
 [[expected.detection]]
 source = "kernel"

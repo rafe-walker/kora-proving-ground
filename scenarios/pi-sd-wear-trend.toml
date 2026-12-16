@@ -8,7 +8,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "rpi-sd-wear"
+playbook = "pi_sd_wear"
 
 [[expected.detection]]
 source = "kernel"

@@ -7,7 +7,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "ha-config-invalid"
+playbook = "ha_config_invalid"
 
 [[expected.detection]]
 source = "journal"

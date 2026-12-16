@@ -8,7 +8,7 @@ hold_seconds = 60
 baseline_seconds = 10
 
 [expected]
-playbook = "ha-core-container-died"
+playbook = "container_died"
 
 [[expected.detection]]
 source = "docker"

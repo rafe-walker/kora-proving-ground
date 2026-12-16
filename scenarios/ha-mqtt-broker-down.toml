@@ -7,7 +7,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "mqtt-broker-down"
+playbook = "mqtt_broker_down"
 
 [[expected.detection]]
 source = "journal"

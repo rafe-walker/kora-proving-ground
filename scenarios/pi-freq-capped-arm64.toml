@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "rpi-freq-capped"
+playbook = "pi_freq_capped"
 
 [[expected.detection]]
 source = "journal"

@@ -8,7 +8,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ha-zigbee-radio-lost"
+playbook = "ha_zigbee_radio_lost"
 
 [[expected.detection]]
 source = "journal"

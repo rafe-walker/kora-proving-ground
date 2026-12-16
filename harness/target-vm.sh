@@ -67,8 +67,14 @@ t_up() {
   log "target: KVM virtual machine (Ubuntu 24.04 cloud image)"
   export DEBIAN_FRONTEND=noninteractive
   vm_enable_kvm
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils openssh-client gnupg dirmngr >/dev/null
+  # apt on a fresh runner sometimes fails once (status 100): try three times.
+  local try
+  for try in 1 2 3; do
+    sudo apt-get update -qq &&
+      sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils openssh-client gnupg dirmngr >/dev/null && break
+    [[ $try -lt 3 ]] || die "apt could not install the VM tools"
+    sleep 10
+  done
   mkdir -p "$PG_VM_WORK"
   cd "$PG_VM_WORK" || die "cannot enter $PG_VM_WORK"
 

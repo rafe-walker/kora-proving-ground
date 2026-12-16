@@ -49,6 +49,7 @@ timeout-up)
   wait_disks 1
   dev=$(list_disks | head -1)
   echo "$dev" >"$state/dev"
+  echo 63 >/proc/sys/dev/scsi/logging_level # ERROR=7, TIMEOUT=7: make the SCSI error handler talk
   echo 5 >"/sys/block/$dev/device/timeout"
   echo 4 >"/sys/block/$dev/device/eh_timeout" 2>/dev/null || true
   ;;
@@ -100,6 +101,7 @@ usb-loop)
   done
   ;;
 down)
+  echo 0 >/proc/sys/dev/scsi/logging_level 2>/dev/null || true
   umount -f -l /mnt/pg-rename 2>/dev/null || true
   pkill -f 'sleep 600' 2>/dev/null || true
   echo 0 >"$drv/opts" 2>/dev/null || true

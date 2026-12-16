@@ -10,7 +10,7 @@ baseline_seconds = 10
 playbook = "dpkg-broken"
 
 [[expected.detection]]
-source = "file"
+source = "journal"
 template_hint = "dpkg: error processing package pg-broken"
 
 [[expected.detection]]

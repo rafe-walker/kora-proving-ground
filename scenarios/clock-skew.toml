@@ -11,11 +11,11 @@ playbook = "clock-drift"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Time has been changed"
+template_hint = "Clock change detected. Flushing caches."
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Stopped systemd-timesyncd"
+template_hint = "Time jumped backwards, rotating."
 
 [inject]
 steps = [

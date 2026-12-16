@@ -11,11 +11,11 @@ playbook = "disk-vanished"
 
 [[expected.detection]]
 source = "kernel"
-template_hint = "Synchronize Cache(10) failed"
+template_hint = "attempt to access beyond end of device"
 
 [[expected.detection]]
 source = "kernel"
-template_hint = "Detached SCSI disk"
+template_hint = "EXT4-fs (sda): unmounting filesystem"
 
 [setup]
 steps = [

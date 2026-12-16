@@ -85,7 +85,7 @@ t_up() {
 t_run() {
   local cap=${PG_STEP_CAP:-300}
   printf '%s\n' "$1" | haos_ssh 'cat > /mnt/data/pg-step.sh'
-  haos_ssh "timeout $cap bash -eu -o pipefail /mnt/data/pg-step.sh </dev/null"
+  haos_ssh "timeout $cap bash -eu -o pipefail /mnt/data/pg-step.sh </dev/null" </dev/null
 }
 
 t_fetch() { # remote dir -> local dir

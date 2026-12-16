@@ -374,7 +374,10 @@ def setup_prowlarr():
             syncLevel="fullSync",
         )
         say(f"prowlarr: application {impl} added")
-    a.command("ApplicationIndexerSync", limit=120)
+    # Adding an application syncs the indexers to it; wait until both arrs have one.
+    for app in ("sonarr", "radarr"):
+        wait_for(lambda: bool(Arr(app).req("GET", "/indexer")), f"the indexer to reach {app}", 120, 3)
+    say("prowlarr: indexer synced to Sonarr and Radarr")
 
 
 class Bazarr:

@@ -113,6 +113,8 @@ def show_json(tvdb_id):
         "timeOfDay": {"hours": 20, "minutes": 0},
         "network": "PG Test Network",
         "originalLanguage": "en",
+        "malIds": [],
+        "aniListIds": [],
         "actors": [],
         "genres": ["Documentary"],
         "contentRating": "TV-G",

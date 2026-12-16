@@ -45,7 +45,7 @@ medium-read)
   done
   ;;
 timeout-up)
-  modprobe scsi_debug dev_size_mb=64 add_host=1
+  modprobe scsi_debug dev_size_mb=64 add_host=1 statistics=1
   wait_disks 1
   dev=$(list_disks | head -1)
   echo "$dev" >"$state/dev"

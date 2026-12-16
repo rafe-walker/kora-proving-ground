@@ -24,7 +24,7 @@ apt-get install -y -qq nftables >/dev/null
   ''',
   '''
 /opt/pg/harness/payloads/sec/auditd.sh start
-/opt/pg/harness/payloads/sec/auditd.sh rule -w /usr/sbin/nft -p x -k pg_nft
+/opt/pg/harness/payloads/sec/auditd.sh rule '-w /usr/sbin/nft -p x -k pg_nft'
   ''',
 ]
 

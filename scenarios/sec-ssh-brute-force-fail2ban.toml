@@ -31,6 +31,7 @@ mkdir -p /etc/fail2ban/jail.d
 cat > /etc/fail2ban/jail.d/pg.local <<'F2B'
 [DEFAULT]
 backend = systemd
+ignoreself = false
 banaction = nftables
 banaction_allports = nftables[type=allports]
 

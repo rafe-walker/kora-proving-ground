@@ -27,7 +27,7 @@ ufw --force enable
   ''',
   '''
 /opt/pg/harness/payloads/sec/auditd.sh start
-/opt/pg/harness/payloads/sec/auditd.sh rule -w /etc/ufw/ -p wa -k pg_fwconfig
+/opt/pg/harness/payloads/sec/auditd.sh rule '-w /etc/ufw/ -p wa -k pg_fwconfig'
   ''',
 ]
 

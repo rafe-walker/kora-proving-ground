@@ -16,16 +16,19 @@ start)
     sleep 0.5
   done
   auditctl -D >/dev/null || true
-  setsid -f bash -c 'tail -n0 -F /var/log/audit/audit.log 2>/dev/null | systemd-cat -t audit-log' </dev/null >/dev/null 2>&1
+  # A transient unit survives the end of this step; its output goes to the journal as audit-log.
+  systemd-run --quiet --unit=pg-audit-fwd -p SyslogIdentifier=audit-log tail -n0 -F /var/log/audit/audit.log
   sleep 1
+  { systemctl is-active auditd; auditctl -s; } 2>&1 | systemd-cat -t pg-audit-status
   ;;
 rule)
   shift
-  auditctl "$@" || echo "auditctl $* failed" >&2
+  read -r -a words <<<"$*" # a rule may arrive as one quoted string
+  auditctl "${words[@]}" || echo "auditctl $* failed" >&2
   ;;
 stop)
   auditctl -D >/dev/null 2>&1 || true
-  pkill -f 'tail -n0 -F /var/log/audit/audit.log' 2>/dev/null || true
+  systemctl stop pg-audit-fwd 2>/dev/null || true
   systemctl stop auditd 2>/dev/null || true
   ;;
 *)

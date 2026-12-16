@@ -11,7 +11,7 @@ playbook = "sudo-misuse"
 
 [[expected.detection]]
 source = "journal"
-template_hint = '3 incorrect password attempts'
+template_hint = 'pam_unix(sudo:auth): authentication failure'
 
 [[expected.detection]]
 source = "journal"

@@ -21,9 +21,9 @@ template_hint = '/tmp/.pg-suid-shell'
 steps = [
   '''
 /opt/pg/harness/payloads/sec/auditd.sh start
-/opt/pg/harness/payloads/sec/auditd.sh rule -a always,exit -F arch=b64 -S chmod,fchmod -F a1&0x800 -k pg_suid
-/opt/pg/harness/payloads/sec/auditd.sh rule -a always,exit -F arch=b64 -S fchmodat -F a2&0x800 -k pg_suid
-/opt/pg/harness/payloads/sec/auditd.sh rule -a always,exit -F arch=b64 -S 452 -F a2&0x800 -k pg_suid
+/opt/pg/harness/payloads/sec/auditd.sh rule '-a always,exit -F arch=b64 -S chmod,fchmod -F a1&0x800 -k pg_suid'
+/opt/pg/harness/payloads/sec/auditd.sh rule '-a always,exit -F arch=b64 -S fchmodat -F a2&0x800 -k pg_suid'
+/opt/pg/harness/payloads/sec/auditd.sh rule '-a always,exit -F arch=b64 -S 452 -F a2&0x800 -k pg_suid'
   ''',
 ]
 

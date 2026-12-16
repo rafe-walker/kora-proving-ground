@@ -12,7 +12,38 @@ vm_ssh_opts=(-i "$PG_VM_WORK/id_ed25519" -p "$PG_VM_PORT"
   -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
   -o ServerAliveInterval=15 -o ConnectTimeout=10 -o BatchMode=yes)
 
-vm_ssh() { ssh "${vm_ssh_opts[@]}" "$PG_VM_USER@127.0.0.1" "$@"; }
+# Every ssh call also has an outer timeout, so a hung connection cannot stall the run.
+# Callers that expect to run long set PG_SSH_TIMEOUT (seconds) for the call.
+vm_ssh() { timeout -k 10 "${PG_SSH_TIMEOUT:-300}" ssh "${vm_ssh_opts[@]}" "$PG_VM_USER@127.0.0.1" "$@"; }
+
+# Check SHA256SUMS against Ubuntu's detached signature, with the signing key
+# fetched by its pinned fingerprint (harness/ubuntu-cloud-image-key.fpr).
+vm_verify_sums() {
+  local fpr gnupg status i got=0 have
+  fpr=$(grep -vE '^[[:space:]]*(#|$)' "$PG_HARNESS/ubuntu-cloud-image-key.fpr" | tr -d '[:space:]')
+  [[ $fpr =~ ^[0-9A-F]{40}$ ]] || die "the pinned signing key fingerprint is malformed"
+  curl -fsSL --retry 5 -o SHA256SUMS.gpg "$PG_VM_IMAGE_URL/SHA256SUMS.gpg"
+  gnupg=$(mktemp -d)
+  chmod 700 "$gnupg"
+  for i in 1 2 3 4 5; do
+    if GNUPGHOME=$gnupg timeout 60 gpg --batch --quiet --keyserver hkps://keyserver.ubuntu.com --recv-keys "$fpr" >/dev/null 2>&1; then
+      got=1
+      break
+    fi
+    sleep 5
+  done
+  [[ $got -eq 1 ]] || die "could not fetch signing key $fpr from keyserver.ubuntu.com"
+  have=$(GNUPGHOME=$gnupg gpg --batch --with-colons --fingerprint "$fpr" | awk -F: '$1=="fpr" {print $10; exit}')
+  [[ $have == "$fpr" ]] || die "the keyserver returned a key with another fingerprint"
+  status=$(GNUPGHOME=$gnupg gpg --batch --status-fd 1 --verify SHA256SUMS.gpg SHA256SUMS 2>/dev/null) ||
+    die "SHA256SUMS signature check failed"
+  grep -q "^\[GNUPG:\] VALIDSIG $fpr " <<<"$status" || die "SHA256SUMS is not signed by the pinned key"
+  if grep -qE '^\[GNUPG:\] (EXPKEYSIG|REVKEYSIG|EXPSIG|BADSIG|ERRSIG)' <<<"$status"; then
+    die "SHA256SUMS signature has a bad, expired or revoked status"
+  fi
+  rm -rf "$gnupg"
+  log "SHA256SUMS signature verified (key $fpr)"
+}
 
 vm_enable_kvm() {
   # The usual udev rule that makes /dev/kvm usable by the runner user.
@@ -37,13 +68,14 @@ t_up() {
   export DEBIAN_FRONTEND=noninteractive
   vm_enable_kvm
   sudo apt-get update -qq
-  sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils openssh-client >/dev/null
+  sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils openssh-client gnupg dirmngr >/dev/null
   mkdir -p "$PG_VM_WORK"
   cd "$PG_VM_WORK" || die "cannot enter $PG_VM_WORK"
 
   log "downloading the cloud image"
   curl -fsSL --retry 5 --retry-delay 3 -o base.img "$PG_VM_IMAGE_URL/$PG_VM_IMAGE_NAME"
   curl -fsSL --retry 5 -o SHA256SUMS "$PG_VM_IMAGE_URL/SHA256SUMS"
+  vm_verify_sums
   local want got
   want=$(awk -v n="*$PG_VM_IMAGE_NAME" '$2==n {print $1}' SHA256SUMS)
   got=$(sha256sum base.img | awk '{print $1}')
@@ -81,16 +113,16 @@ UD
 
   local i
   for i in $(seq 1 90); do
-    vm_ssh true 2>/dev/null && break
+    PG_SSH_TIMEOUT=30 vm_ssh true 2>/dev/null && break
     sleep 4
     [[ $i -lt 90 ]] || die "VM never accepted ssh"
   done
   log "VM is up; waiting for cloud-init"
-  vm_ssh 'sudo cloud-init status --wait' >/dev/null || log "cloud-init reported a problem"
+  PG_SSH_TIMEOUT=900 vm_ssh 'sudo cloud-init status --wait' >/dev/null || log "cloud-init reported a problem"
 
   # The kernel modules the disk scenarios need; the cloud kernel may keep them in -extra.
   vm_ssh 'sudo modprobe -n scsi_debug && sudo modprobe -n dm_flakey' >/dev/null 2>&1 ||
-    vm_ssh 'sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"' >/dev/null || true
+    PG_SSH_TIMEOUT=600 vm_ssh 'sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"' >/dev/null || true
 
   vm_ssh 'sudo mkdir -p /opt/pg /var/tmp/pg-bundle && sudo chown -R pg /opt/pg'
   tar -C "$PG_ROOT" --exclude=./vm-work --exclude=./bundle --exclude=./.git -cf - . |
@@ -107,7 +139,7 @@ UD
 t_run() {
   local cap=${PG_STEP_CAP:-300}
   printf '%s\n' "$1" | vm_ssh 'cat > /tmp/pg-step.sh'
-  vm_ssh "sudo timeout $cap env DEBIAN_FRONTEND=noninteractive bash -euo pipefail /tmp/pg-step.sh </dev/null"
+  PG_SSH_TIMEOUT=$((cap + 60)) vm_ssh "sudo timeout $cap env DEBIAN_FRONTEND=noninteractive bash -euo pipefail /tmp/pg-step.sh </dev/null"
 }
 
 t_fetch() { # remote dir -> local dir

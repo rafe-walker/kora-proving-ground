@@ -1,0 +1,30 @@
+id = "ha-invalid-auth-burst"
+title = "Someone keeps calling the API with a token that is not valid"
+target = "ha"
+category = "security"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ha_invalid_auth_burst"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Login attempt or request with invalid authentication"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+for i in $(seq 1 25); do curl -s -o /dev/null -H 'Authorization: Bearer FAKE-INVALID-TOKEN-EXAMPLE' http://127.0.0.1:8123/api/states; sleep 0.5; done
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'invalid authentication' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

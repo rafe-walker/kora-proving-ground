@@ -31,6 +31,8 @@ TARGETS = {
     "runner": {"runs_on": "ubuntu-24.04", "overhead_min": 8},
     "runner-arm": {"runs_on": "ubuntu-24.04-arm", "overhead_min": 8},
     "vm": {"runs_on": "ubuntu-24.04", "overhead_min": 15},
+    "ha": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
+    "haos": {"runs_on": "ubuntu-24.04", "overhead_min": 50},
     # Other distros' cloud images under KVM (harness/target-vm-distro.sh).
     "vm-debian": {"runs_on": "ubuntu-24.04", "overhead_min": 18},
     "vm-fedora": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
@@ -239,8 +241,8 @@ SCRUB_RULES = [
     # Runner names and the host name seen before the harness renames the machine.
     ("runner-name", re.compile(rb"(?i)\b(?:fv-az[0-9a-z-]*|GitHub[ -]Actions[ -]\d+)"), b"REDACTED-RUNNER"),
     ("runner-name-field", re.compile(rb"(?i)\b(runner[ _]name[:=] *)[^\s\"\\,]+"), rb"\1REDACTED-RUNNER"),
-    ("journal-hostname", re.compile(rb'("_HOSTNAME"\s*:\s*")(?!pg-runner"|pg-vm")[^"\\]*(")'), rb"\1REDACTED-HOST\2"),
-    ("hostname-set", re.compile(rb"(?i)((?:Hostname set to|Set hostname to) <)(?!pg-runner>|pg-vm>)[^>]*(>)"), rb"\1REDACTED-HOST\2"),
+    ("journal-hostname", re.compile(rb'("_HOSTNAME"\s*:\s*")(?!pg-runner"|pg-vm"|pg-ct"|homeassistant")[^"\\]*(")'), rb"\1REDACTED-HOST\2"),
+    ("hostname-set", re.compile(rb'(?i)((?:Hostname set to|Set hostname to) <)(?!pg-runner>|pg-vm>|pg-ct>|homeassistant>)[^>"\\\n]*(>)'), rb"\1REDACTED-HOST\2"),
     ("workspace-path", re.compile(rb"/home/runner/work/[^/\s\"]+/[^/\s\"]+"), b"/home/runner/work/REPO/REPO"),
     ("runner-agent", re.compile(rb"hosted-compute-agent"), b"runner-agent"),
     ("cloud-kernel", re.compile(rb"(\d+\.\d+\.\d+-\d+)-(?:azure|aws|gcp|gke)\b"), rb"\1-cloud"),

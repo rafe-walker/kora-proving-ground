@@ -1,0 +1,44 @@
+id = "pi-usb-controller-reset"
+title = "USB controller trouble: dwc_otg resets, then the xhci host dies"
+target = "vm"
+category = "hardware"
+time_limit_s = 156
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "usb_reset"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "reset high-speed USB device number 3 using dwc_otg"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "xhci_hcd 0000:01:00.0: HC died; cleaning up"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/usb-controller-reset.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'reset high-speed USB device number 3 using dwc_otg' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

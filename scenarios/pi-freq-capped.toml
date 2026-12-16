@@ -1,0 +1,48 @@
+id = "pi-freq-capped"
+title = "The firmware caps the arm clock after a power sag"
+target = "vm"
+category = "hardware"
+time_limit_s = 152
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "pi_freq_capped"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "throttled=0x20002"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "frequency(48)=600000000"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/vcgencmd-stub.sh install
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/freq-capped.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh journal 'throttled=0x20002' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/vcgencmd-stub.sh remove
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

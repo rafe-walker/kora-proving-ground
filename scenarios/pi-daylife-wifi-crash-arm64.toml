@@ -1,0 +1,49 @@
+id = "pi-daylife-wifi-crash-arm64"
+title = "Twelve hours of ordinary Pi logs with a single Wi-Fi firmware crash hidden in them (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 600
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "pi_wifi_firmware_crash"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "brcmfmac: brcmf_fw_crashed: Firmware has halted or crashed"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/gen-daylife.py --profile wifi --hours 12 --seed 7 --noise full > /var/tmp/pg-day.tl
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/replay.py --bg /var/tmp/pg-replay.pid --speed 120 /var/tmp/pg-day.tl
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/wait-replay.sh /var/tmp/pg-replay.pid 270 || true
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/wait-replay.sh /var/tmp/pg-replay.pid 270
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'brcmfmac: brcmf_fw_crashed: Firmware has halted or crashed' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

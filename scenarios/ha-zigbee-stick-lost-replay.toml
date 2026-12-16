@@ -1,0 +1,42 @@
+# Replay: the ZHA lines are in Home Assistant's real log format but written by the harness, because the runner has no Zigbee stick.
+id = "ha-zigbee-stick-lost-replay"
+title = "The Zigbee stick disappears (replayed ZHA log lines; no radio hardware here)"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ha_zigbee_radio_lost"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Lost serial connection"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "for zha integration not ready yet"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/docker-image.sh
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh replay /opt/pg/logs/replay/ha/zha-radio-lost.log 1
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'Lost serial connection' 20
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

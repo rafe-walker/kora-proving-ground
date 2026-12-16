@@ -1,0 +1,33 @@
+# Negative scenario: a normal startup and normal state changes. Playbook none: no action may follow.
+id = "ha-normal-restart-noise"
+title = "Home Assistant restarts normally and the house keeps chattering (nothing to alert on)"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Home Assistant initialized in"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+docker restart pg-ha >/dev/null
+/opt/pg/harness/payloads/ha/stack.sh wait-running 240
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'Home Assistant initialized' 60
+sleep 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

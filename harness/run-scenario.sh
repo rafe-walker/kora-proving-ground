@@ -29,6 +29,8 @@ export PG_PACKAGES
 case $target in
 runner | runner-arm) source "$PG_HARNESS/target-runner.sh" ;;
 vm) source "$PG_HARNESS/target-vm.sh" ;;
+ha) source "$PG_HARNESS/target-ha.sh" ;;
+haos) source "$PG_HARNESS/target-haos.sh" ;;
 vm-*) source "$PG_HARNESS/target-vm-distro.sh" ;;
 container-*) source "$PG_HARNESS/target-container.sh" ;;
 media) source "$PG_HARNESS/target-media.sh" ;;

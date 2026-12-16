@@ -1,0 +1,32 @@
+id = "ha-automation-error-loop"
+title = "An automation fails on every state change, once a second"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha_automation_error_loop"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "PG error loop: Error executing script. Service not found for call_service at pos 1"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/ha-api.py service automation turn_on '{"entity_id":"automation.pg_error_loop"}'
+sleep 30
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'pg_error_loop' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/ha-api.py service automation turn_off '{"entity_id":"automation.pg_error_loop"}' || true
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

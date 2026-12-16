@@ -1,0 +1,45 @@
+# PiKVM lines follow the published log format; no live PiKVM was used.
+id = "pikvm-hdmi-capture-lost"
+title = "PiKVM loses the HDMI signal and the video capture stops"
+target = "vm"
+category = "hardware"
+time_limit_s = 156
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "pikvm_capture_lost"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Can't query DV-timings"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Capturing is stopped, waiting for the signal"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/pikvm-hdmi-capture-lost.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh journal 'Can'\''t query DV-timings' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

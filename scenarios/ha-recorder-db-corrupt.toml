@@ -1,0 +1,34 @@
+id = "ha-recorder-db-corrupt"
+title = "The recorder's SQLite database is damaged while Home Assistant is stopped"
+target = "ha"
+category = "service"
+time_limit_s = 420
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha_database_corrupt"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "database disk image is malformed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "The system will rename the corrupt database file"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh corrupt-db
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'malformed|corrupt' 180
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

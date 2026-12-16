@@ -1,0 +1,14 @@
+# Home Assistant log lines when a Zigbee coordinator stick is unplugged or dies.
+# Replayed because the Proving Ground has no radio hardware. Synthetic device path; no serials.
+# @TS@ is replaced with the current time when the line is replayed.
+@TS@ ERROR (MainThread) [bellows.uart] Lost serial connection: device reports readiness to read but returned no data (device disconnected or multiple access on port?)
+@TS@ WARNING (MainThread) [bellows.ezsp] NCP entered failed state. Requesting application controller restart: NcpFailure.ERROR_EXCEEDED_MAXIMUM_ACK_TIMEOUT_COUNT
+@TS@ WARNING (MainThread) [zigpy.application] Failed to connect to the radio, retrying: ConnectionError('Failed to connect to the radio')
+@TS@ ERROR (MainThread) [homeassistant.components.zha] Failed to connect to Zigbee radio: [Errno 2] could not open port /dev/serial/by-id/usb-EXAMPLE_Zigbee_Coordinator_FAKE0001-if00-port0: [Errno 2] No such file or directory: '/dev/serial/by-id/usb-EXAMPLE_Zigbee_Coordinator_FAKE0001-if00-port0'
+@TS@ ERROR (MainThread) [homeassistant.config_entries] Error setting up entry Example Zigbee Coordinator for zha
+@TS@ ERROR (MainThread) [homeassistant.config_entries] Traceback (most recent call last):
+@TS@ ERROR (MainThread) [homeassistant.config_entries]   File "/usr/src/homeassistant/homeassistant/components/zha/__init__.py", line 132, in async_setup_entry
+@TS@ ERROR (MainThread) [homeassistant.config_entries]     await zha_gateway.async_initialize()
+@TS@ ERROR (MainThread) [homeassistant.config_entries] serial.serialutil.SerialException: [Errno 2] could not open port /dev/serial/by-id/usb-EXAMPLE_Zigbee_Coordinator_FAKE0001-if00-port0: [Errno 2] No such file or directory: '/dev/serial/by-id/usb-EXAMPLE_Zigbee_Coordinator_FAKE0001-if00-port0'
+@TS@ WARNING (MainThread) [homeassistant.config_entries] Config entry 'Example Zigbee Coordinator' for zha integration not ready yet: Failed to connect to Zigbee radio: [Errno 2] could not open port /dev/serial/by-id/usb-EXAMPLE_Zigbee_Coordinator_FAKE0001-if00-port0; Retrying in background
+@TS@ WARNING (MainThread) [homeassistant.config_entries] Config entry 'Example Zigbee Coordinator' for zha integration not ready yet: Failed to connect to Zigbee radio: [Errno 2] could not open port /dev/serial/by-id/usb-EXAMPLE_Zigbee_Coordinator_FAKE0001-if00-port0; Retrying in background

@@ -1,0 +1,30 @@
+id = "ha-recorder-disk-full"
+title = "The disk under the recorder database fills up"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha_recorder_disk_full"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "database or disk is full"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh fill-db
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'disk is full' 90
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

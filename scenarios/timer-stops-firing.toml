@@ -8,7 +8,7 @@ hold_seconds = 40
 baseline_seconds = 15
 
 [expected]
-playbook = "timer-missed"
+playbook = "timer_missed"
 
 [[expected.detection]]
 source = "journal"

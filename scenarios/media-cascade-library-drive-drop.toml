@@ -1,0 +1,83 @@
+# One incident, many symptoms. The TV library drive drops off USB: the kernel
+# says so (replayed lines in the kernel's real format, since a runner has no USB
+# disk), the device then fails every I/O for real (dm-error under the mounted
+# ext4) and the mount goes away. Jellyfin then cannot find its files and Sonarr
+# finds its series folders gone. Every detection carries incident = "tv-drive"
+# and the cause is marked role = "cause": the truth is one incident.
+id = "media-cascade-library-drive-drop"
+title = "Media stack: the library drive drops and the errors cascade (one incident)"
+target = "media"
+category = "hardware"
+time_limit_s = 360
+hold_seconds = 30
+baseline_seconds = 20
+
+[expected]
+playbook = "usb_drive_dropped"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "USB disconnect, device number"
+incident = "tv-drive"
+role = "cause"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Buffer I/O error on dev dm-"
+incident = "tv-drive"
+role = "symptom"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "unmounting filesystem"
+incident = "tv-drive"
+role = "symptom"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "FFmpeg exited with code 254"
+incident = "tv-drive"
+role = "symptom"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Library folder /data/tv is inaccessible or empty"
+incident = "tv-drive"
+role = "symptom"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Series' root folder (/data/tv) is empty"
+incident = "tv-drive"
+role = "symptom"
+
+[inject]
+steps = [
+  '''
+S=/opt/pg/harness/payloads/media/stack.sh
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/media/usb-drive-drop.kmsg 0.2
+$S drive tv error 2>&1 | logger -t pg-media
+sync; echo 3 > /proc/sys/vm/drop_caches
+# Anything that touches the drive now gets real I/O errors.
+( find /mnt/pg-media/tv -name '*.mkv' -exec head -c 65536 {} + >/dev/null ) 2>&1 | head -n 5 | logger -t pg-media || true
+( echo probe > /mnt/pg-media/tv/.pg-probe && sync -f /mnt/pg-media/tv ) 2>&1 | logger -t pg-media || true
+$S drive tv unmount 2>&1 | logger -t pg-media
+$M jf play "Test Pattern Show - S01E02" 10 --report || true
+$M arr sonarr cmd RescanSeries || true
+$M jf scan --wait 120 || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+S=/opt/pg/harness/payloads/media/stack.sh
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$S drive tv linear 2>&1 | logger -t pg-media
+$S drive tv remount 2>&1 | logger -t pg-media
+rm -f /mnt/pg-media/tv/.pg-probe
+$M arr sonarr cmd RescanSeries
+$M jf scan --wait 240
+  ''',
+]

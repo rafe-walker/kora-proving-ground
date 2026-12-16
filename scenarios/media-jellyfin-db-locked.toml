@@ -1,0 +1,47 @@
+# Another process holds an exclusive lock on Jellyfin's database (as a backup
+# tool or a stray sqlite3 shell would), so Jellyfin's writes time out.
+id = "media-jellyfin-db-locked"
+title = "Media stack: Jellyfin's SQLite database is locked by another process"
+target = "media"
+category = "service"
+time_limit_s = 420
+hold_seconds = 30
+baseline_seconds = 15
+
+[expected]
+playbook = "app_database_locked"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "database is locked"
+
+[inject]
+steps = [
+  '''
+db=$(find /var/tmp/pg-media/config/jellyfin/config -name jellyfin.db | head -n1)
+[[ -n $db ]]
+echo "$db" > /var/tmp/pg-media/aside/locked-db
+setsid nohup setpriv --reuid 1000 --regid 1000 --clear-groups python3 -c '
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1], isolation_level=None, timeout=60)
+c.execute("BEGIN EXCLUSIVE")
+time.sleep(400)
+' "$db" >/dev/null 2>&1 </dev/null &
+echo $! > /var/tmp/pg-media/aside/lock.pid
+sleep 3
+logger -t pg-media "an outside process holds an exclusive lock on $db"
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+timeout 70 $M jf login || true
+timeout 70 $M jf play "The Testcard Matter" 10 --report || true
+timeout 70 $M jf scan --wait 60 || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+kill "$(cat /var/tmp/pg-media/aside/lock.pid)" 2>/dev/null || pkill -f 'BEGIN EXCLUSIVE' || true
+sleep 2
+python3 /opt/pg/harness/payloads/media/mapi.py jf login
+  ''',
+]

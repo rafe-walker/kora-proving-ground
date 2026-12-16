@@ -1,0 +1,32 @@
+# Noise: a person watches something. Jellyfin transcodes it and reports the
+# session; nothing is wrong and nothing may follow.
+id = "media-jellyfin-playback-normal"
+title = "Media stack: a normal Jellyfin playback session (noise, no alert)"
+target = "media"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 15
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-apipoll"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf play "The Testcard Matter" 40 --report
+$M jf play "Test Pattern Show - S01E01" 15 --report --direct
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-media 'playback session finished'
+  ''',
+]

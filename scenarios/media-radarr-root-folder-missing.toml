@@ -1,0 +1,36 @@
+# The movies drive is not mounted and its mount point is gone: Radarr's root
+# folder is missing.
+id = "media-radarr-root-folder-missing"
+title = "Media stack: Radarr's root folder is missing"
+target = "media"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 20
+baseline_seconds = 15
+
+[expected]
+playbook = "arr_root_folder_missing"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "/data/movies"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+/opt/pg/harness/payloads/media/stack.sh drive movies unmount 2>&1 | logger -t pg-media
+rmdir /mnt/pg-media/movies
+$M arr radarr cmd RescanMovie
+$M arr radarr cmd CheckHealth
+$M arr radarr health
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive movies remount 2>&1 | logger -t pg-media
+python3 /opt/pg/harness/payloads/media/mapi.py arr radarr cmd CheckHealth
+  ''',
+]

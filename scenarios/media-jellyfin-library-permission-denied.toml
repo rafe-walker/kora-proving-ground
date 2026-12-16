@@ -1,0 +1,36 @@
+# The movies drive's top folder becomes root-only (a bad chown), so Jellyfin
+# cannot read the library any more.
+id = "media-jellyfin-library-permission-denied"
+title = "Media stack: a Jellyfin library folder becomes permission-denied"
+target = "media"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "media_library_permission_denied"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Access to the path '/data/movies"
+
+[inject]
+steps = [
+  '''
+chown root:root /mnt/pg-media/movies
+chmod 700 /mnt/pg-media/movies
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf scan --wait 180
+$M jf play "Sine Wave Story" 10 || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+chown 1000:1000 /mnt/pg-media/movies
+chmod 755 /mnt/pg-media/movies
+python3 /opt/pg/harness/payloads/media/mapi.py jf scan --wait 180
+  ''',
+]

@@ -20,8 +20,16 @@ vm_enable_kvm() {
     sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
   sudo udevadm control --reload-rules
   sudo udevadm trigger --name-match=kvm
+  sudo udevadm settle || true
+  local i
+  for i in $(seq 1 10); do
+    [[ -w /dev/kvm ]] && return 0
+    sleep 1
+  done
+  ls -l /dev/kvm >&2 || true
+  id >&2
   [[ -e /dev/kvm ]] || die "no /dev/kvm on this runner: the vm target cannot run here"
-  [[ -w /dev/kvm ]] || die "/dev/kvm is not writable after the udev rule"
+  die "/dev/kvm is not writable after the udev rule"
 }
 
 t_up() {

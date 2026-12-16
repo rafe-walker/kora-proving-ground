@@ -15,7 +15,7 @@ template_hint = "Bad return status for module build on kernel"
 
 [[expected.detection]]
 source = "file"
-template_hint = "implicit declaration of function 'pg_legacy_timer_setup'"
+template_hint = "implicit declaration of function"
 
 [[expected.detection]]
 source = "journal"

@@ -54,6 +54,11 @@ df -h /var/lib/redis 2>&1 | systemd-cat -t pg-df
 [repair]
 steps = [
   '''
+# A server whose disk is full may refuse a clean shutdown (it wants to save): drop the data first.
+redis-cli config set appendonly no || true
+redis-cli flushall || true
+redis-cli shutdown nosave || true
+timeout 30 systemctl stop redis-server || systemctl kill -s KILL redis-server || true
 systemctl stop redis-server || true
 umount -l /var/lib/redis || true
 rm -f /var/tmp/pg-redis.img

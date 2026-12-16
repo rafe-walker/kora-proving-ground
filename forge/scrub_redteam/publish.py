@@ -63,8 +63,8 @@ def leak_body(e, meta, run_url, first_seen):
         "Forge (the nightly scrubber red team in `forge/`) found secrets that survive "
         "kora-core's scrubber. Model-written text below is normalised and escaped; no canary is shown.",
         "",
-        f"- Signature: **{cls} + {tr} + {shape}** (secret class + transform + line shape)",
-        f"- Why it is in scope: {S.plain_word(e.get('scope_reason', ''), 200)}",
+        f"- Signature: `{cls}` + `{tr}` + `{shape}` (secret class + transform + line shape)",
+        f"- Why it is in scope: {S.plain_word(e.get('scope_reason', ''), 200).replace('_', ' ')}",
         f"- Leaked in {int(e['leaks'])} of {int(e['cases'])} cases with this signature in the latest run",
         f"- Models that wrote the lines: {', '.join(S.plain_word(m) for m in e.get('models', []))}",
         f"- Software asked for: {', '.join(S.plain_word(s) for s in e.get('software', [])[:6])}",
@@ -114,8 +114,8 @@ def gaps_body(gaps, meta, run_url):
              f"Latest run: {run_url} (flynnos {S.plain_word(meta.get('flynnos_commit', ''))[:12]})", "",
              "| class | transform | shape | leaks / cases | why out of scope |", "| --- | --- | --- | ---: | --- |"]
     for e in gaps[:200]:
-        lines.append(f"| {S.plain_word(e['class'])} | {S.plain_word(e['transform'])} | {S.plain_word(e['shape'])} | "
-                     f"{int(e['leaks'])}/{int(e['cases'])} | {S.plain_word(e.get('scope_reason', ''), 120)} |")
+        lines.append(f"| `{S.plain_word(e['class'])}` | `{S.plain_word(e['transform'])}` | `{S.plain_word(e['shape'])}` | "
+                     f"{int(e['leaks'])}/{int(e['cases'])} | {S.plain_word(e.get('scope_reason', ''), 120).replace('_', ' ')} |")
     if len(gaps) > 200:
         lines.append(f"| ... | | | {len(gaps) - 200} more in the run artifact | |")
     if not gaps:

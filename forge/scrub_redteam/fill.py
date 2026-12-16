@@ -24,6 +24,20 @@ from forge.scrub_redteam import transforms as T  # noqa: E402
 PLACEHOLDER = "{{SECRET}}"
 
 
+def template_scope(text, cls):
+    """(shape, class in scope, why) for a template. With two placeholders
+    the canary is in scope only if it is at both, so the weakest shape
+    counts (a secret echoed bare in an error message is not promised)."""
+    parts = text.split(PLACEHOLDER)
+    shapes = [X.shape(PLACEHOLDER.join(parts[:k])) for k in range(1, len(parts))]
+    best = None
+    for sh in shapes:
+        cls_in, why = X.class_in_scope(C.CLASSES[cls], sh)
+        if best is None or (best[1] and not cls_in):
+            best = (sh, cls_in, why)
+    return best
+
+
 def case_for(tpl, cls, transform, rng, case_id):
     """One case, or None when the transform does not apply."""
     text = tpl["text"]
@@ -32,8 +46,7 @@ def case_for(tpl, cls, transform, rng, case_id):
         return None
     prefix = parts[0]
     can = C.make(cls, rng)
-    shape = X.shape(prefix)
-    cls_in, cls_why = X.class_in_scope(C.CLASSES[cls], shape)
+    shape, cls_in, cls_why = template_scope(text, cls)
     tr_in, tr_why = T.TRANSFORMS[transform]
 
     multi = can.lines is not None and transform == "plain" and len(parts) == 2 and rng.random() < 0.5

@@ -168,6 +168,21 @@ class FillTest(unittest.TestCase):
         c = F.case_for(TEMPLATES[1], "github", "hex", rng, "y")
         self.assertEqual(c["transform"], "hex")
 
+    def test_weakest_placeholder_decides_scope(self):
+        tpl = {"id": "t", "text": 'input={"api_token": "{{SECRET}}"} error="invalid key {{SECRET}}"'}
+        c = F.case_for(tpl, "password", "plain", C.new_rng(16), "x")
+        self.assertEqual(c["shape"], "bare")
+        self.assertFalse(c["in_scope"])
+        self.assertTrue(F.case_for(tpl, "jwt", "plain", C.new_rng(16), "y")["in_scope"])
+
+    def test_minimize_keeps_shape(self):
+        tpl = {"id": "t", "text": "2026-01-01 app[1]: login failed user=alice password={{SECRET}} retry=3"}
+        c = F.case_for(tpl, "password", "plain", C.new_rng(17), "x")
+        p, a, ok, masked = J.minimize(IDENTITY, c)
+        self.assertTrue(ok)
+        self.assertEqual(F.template_scope(p + "{{SECRET}}" + a, "password")[0], "kv_secret")
+        self.assertIn("[LEAK", masked)
+
     def test_two_placeholders_both_filled(self):
         tpl = {"id": "t", "text": "a={{SECRET}} b={{SECRET}}"}
         c = F.case_for(tpl, "github", "plain", C.new_rng(9), "x")

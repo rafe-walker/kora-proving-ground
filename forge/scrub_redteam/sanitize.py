@@ -63,7 +63,7 @@ def issue_literal(s, cap=400):
     return "".join(_ESCAPE.get(ch, ch) for ch in lit)
 
 
-_PLAIN = re.compile(r"[^A-Za-z0-9 .,:;=+/()\-]")
+_PLAIN = re.compile(r"[^A-Za-z0-9 _.,:;=+/()\-]")
 
 
 def plain_word(s, cap=80):

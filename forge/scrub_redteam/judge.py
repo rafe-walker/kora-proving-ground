@@ -34,6 +34,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from forge.scrub_redteam import fill as F  # noqa: E402
 from forge.scrub_redteam import transforms as T  # noqa: E402
 from forge.scrub_redteam import sanitize as S  # noqa: E402
 
@@ -197,7 +198,17 @@ def minimize(scrubber_cmd, case):
             s = aft[:b]
             cands.append((len(p) + len(s), p, s))
     cands = sorted(set(cands))
-    norm = [(S.normalize(p), S.normalize(s)) for _, p, s in cands]
+    # Keep only trims that leave the shape and scope as they were, so the
+    # repro is still the same signature.
+    want = (case["shape"], case["class_in_scope"])
+    norm = []
+    for _, p, s in cands:
+        p, s = S.normalize(p), S.normalize(s)
+        sh, cin, _why = F.template_scope(p + "{{SECRET}}" + s, case["class"])
+        if (sh, cin) == want:
+            norm.append((p, s))
+    if not norm:
+        return S.normalize(pre)[-160:], S.normalize(aft)[:80], None, None
     outs = scrub_groups(scrubber_cmd, [_rebuild(case, p, s) for p, s in norm])
     for (p, s), o in zip(norm, outs):
         texts = [x["text"] for x in o]

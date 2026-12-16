@@ -1,0 +1,41 @@
+id = "deb-unattended-upgrades-noise"
+title = "Debian 13: a normal apt-daily and unattended-upgrades run (must not alert)"
+target = "vm-debian"
+category = "service"
+time_limit_s = 900
+hold_seconds = 20
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Finished apt-daily-upgrade.service"
+
+[[expected.detection]]
+source = "file"
+template_hint = "Allowed origins are"
+
+[setup]
+steps = [
+  '''
+apt-get update -qq
+apt-get install -y -qq -o DPkg::Lock::Timeout=120 unattended-upgrades >/dev/null
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+systemctl start apt-daily.service
+systemctl start apt-daily-upgrade.service
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+systemctl is-active apt-daily-upgrade.service || true
+  ''',
+]

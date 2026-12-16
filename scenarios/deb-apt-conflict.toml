@@ -1,0 +1,48 @@
+id = "deb-apt-conflict"
+title = "Debian 13: two packages conflict; apt and dpkg both refuse"
+target = "vm-debian"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "package_conflict"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-b conflicts with pg-a"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "conflicting packages - not installing pg-b"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Conflicts: pg-a"
+
+[setup]
+steps = [
+  '''
+apt-get update -qq
+/opt/pg/harness/payloads/deb/localrepo.sh pkg pg-a 1.0
+/opt/pg/harness/payloads/deb/localrepo.sh pkg pg-b 1.0 'Conflicts: pg-a'
+/opt/pg/harness/payloads/deb/localrepo.sh publish
+apt-get install -y -qq pg-a >/dev/null
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+apt-get -y install pg-a pg-b 2>&1 | systemd-cat -t pg-apt-install || true
+dpkg -i /var/tmp/pg-repo/pg-b_1.0_all.deb 2>&1 | systemd-cat -t pg-dpkg || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/deb/localrepo.sh destroy
+  ''',
+]

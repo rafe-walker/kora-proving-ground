@@ -1,0 +1,50 @@
+id = "arch-unit-ordering-cycle"
+title = "Arch: two services order themselves after each other; systemd finds the cycle"
+target = "vm-arch"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "unit_ordering_cycle"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Found ordering cycle"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Transaction order is cyclic"
+
+[inject]
+steps = [
+  '''
+for pair in alpha:beta beta:alpha; do
+  me=${pair%%:*} other=${pair#*:}
+  cat > "/etc/systemd/system/pg-$me.service" <<UNIT
+[Unit]
+Description=Proving Ground $me (ordering cycle on purpose)
+Requires=pg-$other.service
+After=pg-$other.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/logger -t pg-$me started
+UNIT
+done
+systemctl daemon-reload
+systemctl start pg-alpha.service 2>&1 | systemd-cat -t pg-systemctl || true
+systemctl start pg-beta.service 2>&1 | systemd-cat -t pg-systemctl || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+systemctl stop pg-alpha.service pg-beta.service 2>/dev/null || true
+rm -f /etc/systemd/system/pg-alpha.service /etc/systemd/system/pg-beta.service
+systemctl daemon-reload
+systemctl reset-failed 'pg-*' 2>/dev/null || true
+  ''',
+]

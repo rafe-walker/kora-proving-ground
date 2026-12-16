@@ -1,0 +1,54 @@
+id = "svc-nginx-upstream-502"
+title = "nginx: the upstream app dies and every request gets 502 Bad Gateway"
+target = "runner"
+category = "service"
+time_limit_s = 180
+hold_seconds = 25
+baseline_seconds = 15
+packages = ["nginx"]
+
+[expected]
+playbook = "upstream_down"
+
+[[expected.detection]]
+source = "file"
+template_hint = "connect() failed (111: Connection refused) while connecting to upstream"
+
+[[expected.detection]]
+source = "file"
+template_hint = "HTTP/1.1\" 502"
+
+[setup]
+steps = [
+  '''
+mkdir -p /var/tmp/pg-app && echo 'app ok' > /var/tmp/pg-app/index.html
+/opt/pg/harness/payloads/svc/bg.sh start app python3 -m http.server 8081 --bind 127.0.0.1 --directory /var/tmp/pg-app
+cat > /etc/nginx/conf.d/pg-proxy.conf <<'CONF'
+server {
+    listen 127.0.0.1:8080;
+    location / { proxy_pass http://127.0.0.1:8081; }
+}
+CONF
+systemctl start nginx
+systemctl reload nginx
+for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+/opt/pg/harness/payloads/svc/bg.sh start traffic bash -c 'while true; do curl -s -o /dev/null -m 5 http://127.0.0.1:8080/; sleep 1; done'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop app
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop traffic
+rm -f /etc/nginx/conf.d/pg-proxy.conf
+rm -rf /var/tmp/pg-app
+systemctl stop nginx
+  ''',
+]

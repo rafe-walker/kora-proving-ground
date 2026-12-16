@@ -33,6 +33,12 @@ TARGETS = {
     "vm": {"runs_on": "ubuntu-24.04", "overhead_min": 15},
     "ha": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
     "haos": {"runs_on": "ubuntu-24.04", "overhead_min": 50},
+    # Other distros' cloud images under KVM (harness/target-vm-distro.sh).
+    "vm-debian": {"runs_on": "ubuntu-24.04", "overhead_min": 18},
+    "vm-fedora": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
+    "vm-arch": {"runs_on": "ubuntu-24.04", "overhead_min": 18},
+    # A system container with its own init (harness/target-container.sh).
+    "container-alpine": {"runs_on": "ubuntu-24.04", "overhead_min": 8},
 }
 CATEGORIES = {"disk", "memory", "service", "network", "security", "hardware", "hostile"}
 SOURCES = {"journal", "kernel", "docker", "file", "metrics"}

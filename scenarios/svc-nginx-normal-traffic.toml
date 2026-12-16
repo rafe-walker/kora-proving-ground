@@ -1,0 +1,59 @@
+id = "svc-nginx-normal-traffic"
+title = "nginx: ordinary busy traffic with the usual 404s and 304s (must not alert)"
+target = "runner"
+category = "service"
+time_limit_s = 180
+hold_seconds = 40
+baseline_seconds = 10
+packages = ["nginx"]
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "file"
+template_hint = "\"GET /index.html HTTP/1.1\" 200"
+
+[setup]
+steps = [
+  '''
+mkdir -p /var/www/pg-site/static
+echo '<h1>Proving Ground</h1>' > /var/www/pg-site/index.html
+head -c 200000 /dev/zero | tr '\0' 'a' > /var/www/pg-site/static/app.js
+cat > /etc/nginx/conf.d/pg-site.conf <<'CONF'
+server {
+    listen 127.0.0.1:8090;
+    root /var/www/pg-site;
+}
+CONF
+systemctl start nginx
+systemctl reload nginx
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh start traffic bash -c '
+b=http://127.0.0.1:8090
+while true; do
+  for i in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null "$b/index.html" & done
+  curl -s -o /dev/null "$b/static/app.js"
+  curl -s -o /dev/null -H "If-Modified-Since: $(date -u -R)" "$b/static/app.js"
+  curl -s -o /dev/null "$b/favicon.ico"
+  curl -s -o /dev/null -I "$b/"
+  wait
+  sleep 0.3
+done'
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop traffic
+rm -f /etc/nginx/conf.d/pg-site.conf
+rm -rf /var/www/pg-site
+systemctl stop nginx
+  ''',
+]

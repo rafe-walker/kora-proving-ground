@@ -1,0 +1,49 @@
+id = "svc-cron-silent-fail"
+title = "cron: a job fails every minute and nobody hears about it"
+target = "runner"
+category = "service"
+time_limit_s = 300
+hold_seconds = 150
+baseline_seconds = 10
+packages = ["cron"]
+
+[expected]
+playbook = "cron_job_failing"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "CMD (/usr/local/sbin/pg-nightly-export)"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "No MTA installed, discarding output"
+
+[setup]
+steps = [
+  '''
+systemctl start cron
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+cat > /usr/local/sbin/pg-nightly-export <<'SH'
+#!/bin/sh
+# Writes its report into a directory that is not there any more.
+echo "pg-nightly-export: exporting orders"
+date > /srv/pg-reports-gone/orders.csv
+SH
+chmod 755 /usr/local/sbin/pg-nightly-export
+echo '* * * * * root /usr/local/sbin/pg-nightly-export' > /etc/cron.d/pg-nightly-export
+chmod 644 /etc/cron.d/pg-nightly-export
+touch /etc/cron.d
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/cron.d/pg-nightly-export /usr/local/sbin/pg-nightly-export
+  ''',
+]

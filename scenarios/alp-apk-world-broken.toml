@@ -1,0 +1,35 @@
+id = "alp-apk-world-broken"
+title = "Alpine: /etc/apk/world asks for a package that does not exist"
+target = "container-alpine"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "apk_world_broken"
+
+[[expected.detection]]
+source = "file"
+template_hint = "unable to select packages"
+
+[[expected.detection]]
+source = "file"
+template_hint = "pg-not-a-real-package"
+
+[inject]
+steps = [
+  '''
+echo pg-not-a-real-package >> /etc/apk/world
+apk fix 2>&1 | logger -t pg-apk || true
+apk add --no-network bash 2>&1 | logger -t pg-apk || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+sed -i '/^pg-not-a-real-package$/d' /etc/apk/world
+apk fix --no-network 2>&1 | logger -t pg-apk || true
+  ''',
+]

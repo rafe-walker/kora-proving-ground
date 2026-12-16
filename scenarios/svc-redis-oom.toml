@@ -1,0 +1,44 @@
+id = "svc-redis-oom"
+title = "Redis: maxmemory is reached with noeviction and writes are refused"
+target = "runner"
+category = "memory"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+packages = ["redis-server"]
+
+[expected]
+playbook = "redis_oom"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "OOM command not allowed when used memory > 'maxmemory'"
+
+[setup]
+steps = [
+  '''
+systemctl start redis-server
+for i in $(seq 1 20); do redis-cli ping | grep -q PONG && break; sleep 1; done
+redis-cli config set maxmemory 8mb
+redis-cli config set maxmemory-policy noeviction
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# A cache writer that never sets TTLs, on a server that may not evict.
+v=$(head -c 2048 /dev/zero | tr '\0' 'v')
+for i in $(seq 1 8000); do echo "SET pg:session:$i $v"; done | redis-cli 2>&1 | grep -v '^OK$' | sort | uniq -c | systemd-cat -t pg-redis-writer || true
+redis-cli info memory 2>&1 | grep -E 'used_memory_human|maxmemory_human|maxmemory_policy' | systemd-cat -t pg-redis-info || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+redis-cli flushall
+redis-cli config set maxmemory 0
+systemctl stop redis-server
+  ''',
+]

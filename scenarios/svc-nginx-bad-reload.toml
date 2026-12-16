@@ -1,0 +1,51 @@
+id = "svc-nginx-bad-reload"
+title = "nginx: a config change with a typo makes the reload fail"
+target = "runner"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+packages = ["nginx"]
+
+[expected]
+playbook = "nginx_config_invalid"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "unknown directive \"pg_bogus_directive\""
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Reload failed for nginx.service"
+
+[setup]
+steps = [
+  '''
+systemctl start nginx
+curl -fsS -o /dev/null http://127.0.0.1/
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+cat > /etc/nginx/conf.d/pg-bad.conf <<'CONF'
+server {
+    listen 127.0.0.1:8088;
+    pg_bogus_directive on;
+}
+CONF
+systemctl reload nginx 2>&1 | systemd-cat -t pg-systemctl || true
+nginx -t 2>&1 | systemd-cat -t pg-nginx-t || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/nginx/conf.d/pg-bad.conf
+nginx -t 2>&1 | systemd-cat -t pg-nginx-t
+systemctl reload nginx || systemctl restart nginx
+systemctl stop nginx
+  ''',
+]

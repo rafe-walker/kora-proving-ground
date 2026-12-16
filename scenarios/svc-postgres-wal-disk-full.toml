@@ -1,0 +1,61 @@
+id = "svc-postgres-wal-disk-full"
+title = "PostgreSQL: the WAL volume fills up and the server panics"
+target = "runner"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 10
+packages = ["postgresql"]
+
+[expected]
+playbook = "postgres_wal_disk_full"
+
+[[expected.detection]]
+source = "file"
+template_hint = "No space left on device"
+
+[[expected.detection]]
+source = "file"
+template_hint = "PANIC:"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "/mnt/pg-pgwal"
+
+# A separate cluster on port 5444 keeps its WAL on a 96 MB volume of its own.
+[setup]
+steps = [
+  '''
+ver=$(/opt/pg/harness/payloads/svc/pg.sh cluster | awk '{print $1}')
+/opt/pg/harness/payloads/loopfs.sh create pgwal 96
+install -d -o postgres -g postgres -m 700 /mnt/pg-pgwal/wal
+pg_createcluster "$ver" pgwal -p 5444 -- --waldir=/mnt/pg-pgwal/wal >/dev/null
+pg_conftool "$ver" pgwal set max_wal_size 2GB
+pg_conftool "$ver" pgwal set checkpoint_timeout 30min
+pg_ctlcluster "$ver" pgwal start
+runuser -u postgres -- psql -X -p 5444 -q -c 'create table pg_load (id int, pad text)'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# A bulk load writes more WAL than the volume holds.
+runuser -u postgres -- psql -X -p 5444 -c "insert into pg_load select g, repeat('x', 300) from generate_series(1, 600000) g" 2>&1 | systemd-cat -t pg-psql || true
+sleep 3
+runuser -u postgres -- psql -X -p 5444 -c 'select 1' 2>&1 | systemd-cat -t pg-psql || true
+df -h /mnt/pg-pgwal 2>&1 | systemd-cat -t pg-df
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+ver=$(/opt/pg/harness/payloads/svc/pg.sh cluster | awk '{print $1}')
+pg_ctlcluster "$ver" pgwal stop -m immediate 2>/dev/null || true
+# pg_dropcluster deletes the cluster's log: keep a copy for the bundle (extra/pg-postgresql-pgwal.log).
+cp "/var/log/postgresql/postgresql-$ver-pgwal.log" /var/log/pg-postgresql-pgwal.log || true
+pg_dropcluster --stop "$ver" pgwal || true
+/opt/pg/harness/payloads/loopfs.sh destroy pgwal
+  ''',
+]

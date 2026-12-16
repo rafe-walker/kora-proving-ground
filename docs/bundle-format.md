@@ -13,7 +13,7 @@ bundle/<scenario id>/
   docker-events.jsonl   docker events, one JSON object per line; only where Docker runs
   metrics.jsonl         a snapshot every 5 s: PSI, disk, memory, load
   tentacle.jsonl        only when TENTACLE_BIN was set: the Tentacle's events and plans
-  extra/                anything else (see below)
+  extra/                anything else (see below; scrub.json says what was scrubbed)
 ```
 
 All times are UTC. Times in `truth.json` are taken on the harness host, not the
@@ -115,6 +115,31 @@ The collector is a stub that gathers raw logs. When the environment variable
 on the target (for the `vm` target the binary is copied in first). The raw logs
 are still collected, so the two can be compared. The call shape is a placeholder
 until the Tentacle exists.
+
+## Scrubbing
+
+After the logs are fetched from the target, `harness/scenario.py scrub` removes
+details of the hosted runner that a public bundle should not carry. It writes
+what it changed to `extra/scrub.json` (rule name and count). Found by reading
+real bundles of run 49693349225, and now replaced:
+
+- `_MACHINE_ID` and `_BOOT_ID` (journal fields): replaced by a salted hash, the
+  same inside one bundle (events still group by boot) and different across bundles;
+- `Hardware name:` kernel lines of the runner (they name the cloud instance type);
+  the `QEMU` line of the `vm` target is kept;
+- the workspace path `/home/runner/work/<owner>/<repo>`: becomes `/home/runner/work/REPO/REPO`;
+- the cloud flavour of the kernel (`-azure`, `-aws`, `-gcp`, `-gke` becomes `-cloud`),
+  the `cloud-azure_resource` device name and the `hosted-compute-agent` unit name;
+- as a safety net, anything shaped like a GitHub token, an `ACTIONS_*_TOKEN` /
+  `GITHUB_TOKEN` environment value, an `Authorization:` header value, and private
+  IPv4 addresses (`10.x`, `172.16/12`, `192.168.x`, `169.254.x`). The qemu user
+  network `10.0.2.0/24` and the docker bridge `172.17.x` are not the runner's and stay.
+
+Checked and left in on purpose: the default user name `runner` (every hosted
+runner has it), the throwaway hostnames `pg-runner` / `pg-vm`, public NTP
+server addresses, and qemu's default MAC `52:54:00:12:34:56`. No tokens or
+runner names were found in the three bundles read. If you add a payload that
+prints environment details, add a rule to `SCRUB_RULES` in `harness/scenario.py`.
 
 ## Data rules
 

@@ -1,0 +1,37 @@
+# The transcode drive is full when someone starts a transcoded stream.
+id = "media-jellyfin-transcode-disk-full"
+title = "Media stack: the transcode drive fills up during a Jellyfin transcode"
+target = "media"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "disk_full"
+
+[[expected.detection]]
+source = "file"
+template_hint = "No space left on device"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "disk used_pct reaches 100 on /mnt/pg-media/transcode"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+/opt/pg/harness/payloads/media/stack.sh drive transcode fill 0 2>&1 | logger -t pg-media
+$M jf play "Sine Wave Story" 25 --report || true
+$M jf play "The Testcard Matter" 15 || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive transcode unfill 2>&1 | logger -t pg-media
+python3 /opt/pg/harness/payloads/media/mapi.py jf play "The Testcard Matter" 5 || true
+  ''',
+]

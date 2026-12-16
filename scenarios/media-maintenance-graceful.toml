@@ -1,0 +1,43 @@
+# Noise: a planned, graceful maintenance run (design v2 section 6). Containers
+# stop and come back in order; nothing is broken and no incident may follow.
+id = "media-maintenance-graceful"
+title = "Media stack: a graceful maintenance run (noise, no alert)"
+target = "media"
+category = "service"
+time_limit_s = 900
+hold_seconds = 10
+baseline_seconds = 15
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-maint"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container stop, name=pg-gluetun"
+
+[setup]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M qbit add Gradient.Night radarr
+$M qbit wait-state Gradient.Night downloading 180
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/maintenance.sh run
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-media 'maintenance window closed'
+  ''',
+]

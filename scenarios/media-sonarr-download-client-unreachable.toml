@@ -1,0 +1,41 @@
+# qBittorrent is down: Sonarr cannot reach its download client.
+id = "media-sonarr-download-client-unreachable"
+title = "Media stack: Sonarr cannot reach its download client"
+target = "media"
+category = "service"
+time_limit_s = 360
+hold_seconds = 20
+baseline_seconds = 15
+
+[expected]
+playbook = "download_client_unreachable"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "qBittorrent"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container die, name=pg-qbittorrent"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+docker stop pg-qbittorrent
+$M arr sonarr test-clients
+$M arr sonarr cmd RefreshMonitoredDownloads
+$M arr sonarr cmd CheckHealth
+$M arr sonarr health
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+docker start pg-qbittorrent
+$M ready qbittorrent 180
+$M arr sonarr cmd CheckHealth
+  ''',
+]

@@ -1,0 +1,48 @@
+# Noise: the whole pipeline on a normal day. Sonarr searches for a missing
+# episode through Prowlarr, sends the release to qBittorrent, which fetches it
+# through the VPN from the seeder, and Sonarr imports it into the library.
+id = "media-arr-pipeline-normal"
+title = "Media stack: a normal search, download and import (noise, no alert)"
+target = "media"
+category = "service"
+time_limit_s = 600
+hold_seconds = 10
+baseline_seconds = 15
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Test.Pattern.Show.S01E07.720p.WEB.h264-PGRP"
+
+[inject]
+steps = [
+  '''
+python3 - <<'PY'
+import sys, time
+sys.path.insert(0, "/opt/pg/harness/payloads/media")
+import mapi
+a = mapi.Arr("sonarr")
+series = [s for s in a.req("GET", "/series") if s["tvdbId"] == 900001][0]
+ep = [e for e in a.req("GET", f"/episode?seriesId={series['id']}") if e["episodeNumber"] == 7][0]
+a.command("EpisodeSearch", episodeIds=[ep["id"]], limit=120)
+deadline = time.time() + 400
+while time.time() < deadline:
+    e = a.req("GET", f"/episode/{ep['id']}")
+    if e.get("hasFile"):
+        mapi.say("sonarr: S01E07 imported")
+        break
+    time.sleep(10)
+else:
+    mapi.say("sonarr: S01E07 not imported in time")
+PY
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+python3 /opt/pg/harness/payloads/media/mapi.py qbit list
+  ''',
+]

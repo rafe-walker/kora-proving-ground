@@ -1,0 +1,38 @@
+# The VPN server stops answering (its own firewall drops the WireGuard port):
+# Gluetun's health checks fail, Docker marks it unhealthy, and Gluetun restarts
+# the tunnel again and again.
+id = "media-gluetun-unhealthy"
+title = "Media stack: Gluetun goes unhealthy and keeps restarting the VPN"
+target = "media"
+category = "network"
+time_limit_s = 420
+hold_seconds = 150
+baseline_seconds = 15
+
+[expected]
+playbook = "container_unhealthy"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container health_status: unhealthy, name=pg-gluetun"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "restarting VPN"
+
+[inject]
+steps = [
+  '''
+docker exec pg-wg iptables -I INPUT -p udp --dport 51820 -j DROP
+logger -t pg-media "the VPN server drops WireGuard packets"
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+docker exec pg-wg iptables -D INPUT -p udp --dport 51820 -j DROP
+/opt/pg/harness/payloads/media/stack.sh wait-healthy pg-gluetun 240
+/opt/pg/harness/payloads/media/stack.sh leak-check
+  ''',
+]

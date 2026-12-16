@@ -1,0 +1,50 @@
+# A finished download cannot be imported: the season folder is owned by root
+# and not writable by the user Sonarr runs as.
+id = "media-sonarr-import-permission"
+title = "Media stack: a Sonarr import fails on folder permissions"
+target = "media"
+category = "service"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "arr_import_failed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Access to the path"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Test.Pattern.Show.S01E07"
+
+[setup]
+steps = [
+  '''
+rel=Test.Pattern.Show.S01E07.720p.WEB.h264-PGRP
+mkdir -p /mnt/pg-media/downloads/complete/tv-sonarr/$rel
+cp /var/tmp/pg-media/seed/$rel/$rel.mkv /mnt/pg-media/downloads/complete/tv-sonarr/$rel/
+chown -R 1000:1000 /mnt/pg-media/downloads/complete/tv-sonarr
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+d="/mnt/pg-media/tv/Test Pattern Show/Season 01"
+chown root:root "$d"
+chmod 555 "$d"
+python3 /opt/pg/harness/payloads/media/mapi.py arr sonarr cmd DownloadedEpisodesScan \
+  path=/data/downloads/complete/tv-sonarr/Test.Pattern.Show.S01E07.720p.WEB.h264-PGRP importMode=Copy
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+d="/mnt/pg-media/tv/Test Pattern Show/Season 01"
+chown 1000:1000 "$d"
+chmod 755 "$d"
+  ''',
+]

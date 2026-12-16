@@ -1,0 +1,42 @@
+# A full metadata refresh re-probes every file of the Shows library; a few
+# seconds in, the TV drive is unmounted underneath it.
+id = "media-jellyfin-library-vanishes-mid-scan"
+title = "Media stack: the TV library drive is unmounted in the middle of a Jellyfin scan"
+target = "media"
+category = "disk"
+time_limit_s = 360
+hold_seconds = 30
+baseline_seconds = 15
+
+[expected]
+playbook = "mount_missing"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-media drive tv: unmounted"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "/data/tv"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf refresh-library Shows
+sleep 6
+/opt/pg/harness/payloads/media/stack.sh drive tv unmount 2>&1 | logger -t pg-media
+sleep 20
+$M jf scan
+sleep 20
+$M jf play "Test Pattern Show - S01E01" 10 || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive tv remount 2>&1 | logger -t pg-media
+python3 /opt/pg/harness/payloads/media/mapi.py jf scan --wait 240
+  ''',
+]

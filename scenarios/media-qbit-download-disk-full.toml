@@ -1,0 +1,45 @@
+# The downloads drive fills up while a torrent is downloading.
+id = "media-qbit-download-disk-full"
+title = "Media stack: the download drive fills up under an active torrent"
+target = "media"
+category = "disk"
+time_limit_s = 360
+hold_seconds = 60
+baseline_seconds = 15
+
+[expected]
+playbook = "disk_full"
+
+[[expected.detection]]
+source = "file"
+template_hint = "No space left on device"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "disk used_pct reaches 100 on /mnt/pg-media/downloads"
+
+[setup]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M qbit add Gradient.Night radarr
+$M qbit wait-state Gradient.Night downloading 180
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive downloads fill 0 2>&1 | logger -t pg-media
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+/opt/pg/harness/payloads/media/stack.sh drive downloads unfill 2>&1 | logger -t pg-media
+$M qbit start-all
+$M qbit list
+  ''',
+]

@@ -1,0 +1,43 @@
+# qBittorrent's process freezes (SIGSTOP): the container is up, but the web UI
+# and API stop answering. Docker's health check and the arrs notice.
+id = "media-qbit-webui-hung"
+title = "Media stack: qBittorrent's web UI stops responding"
+target = "media"
+category = "service"
+time_limit_s = 420
+hold_seconds = 90
+baseline_seconds = 15
+
+[expected]
+playbook = "qbit_webui_unresponsive"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container health_status: unhealthy, name=pg-qbittorrent"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "qBittorrent"
+
+[inject]
+steps = [
+  '''
+S=/opt/pg/harness/payloads/media/stack.sh
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+pid=$($S pid pg-qbittorrent qbittorrent-nox)
+[[ -n $pid ]]
+echo "$pid" > /var/tmp/pg-media/aside/qbit.pid
+kill -STOP "$pid"
+logger -t pg-media "qbittorrent-nox frozen"
+timeout 150 $M arr sonarr test-clients || true
+timeout 100 $M arr sonarr cmd CheckHealth || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+kill -CONT "$(cat /var/tmp/pg-media/aside/qbit.pid)"
+/opt/pg/harness/payloads/media/stack.sh wait-healthy pg-qbittorrent 120
+  ''',
+]

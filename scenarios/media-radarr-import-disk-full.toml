@@ -1,0 +1,46 @@
+# A finished film cannot be imported: the movies drive is nearly full, below
+# Radarr's free-space minimum and below the size of the film.
+id = "media-radarr-import-disk-full"
+title = "Media stack: a Radarr import fails because the library drive is full"
+target = "media"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "disk_full"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "free space"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "disk used_pct reaches 99 on /mnt/pg-media/movies"
+
+[setup]
+steps = [
+  '''
+rel=Gradient.Night.2023.1080p.WEB.h264-PGRP
+mkdir -p /mnt/pg-media/downloads/complete/radarr/$rel
+cp /var/tmp/pg-media/seed/$rel/$rel.mkv /mnt/pg-media/downloads/complete/radarr/$rel/
+chown -R 1000:1000 /mnt/pg-media/downloads/complete/radarr
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive movies fill 3 2>&1 | logger -t pg-media
+python3 /opt/pg/harness/payloads/media/mapi.py arr radarr cmd DownloadedMoviesScan \
+  path=/data/downloads/complete/radarr/Gradient.Night.2023.1080p.WEB.h264-PGRP importMode=Copy
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive movies unfill 2>&1 | logger -t pg-media
+  ''',
+]

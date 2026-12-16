@@ -1,0 +1,39 @@
+# Hardware acceleration is switched on for a render node that does not exist
+# (the runner has no GPU), so every transcode fails.
+id = "media-jellyfin-hwaccel-missing"
+title = "Media stack: Jellyfin set to VAAPI on a render node that does not exist"
+target = "media"
+category = "hardware"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "jellyfin_hwaccel_unavailable"
+
+[[expected.detection]]
+source = "file"
+template_hint = "/dev/dri/renderD128"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "FFmpeg exited with code"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf encoding HardwareAccelerationType=vaapi VaapiDevice=/dev/dri/renderD128 EnableHardwareEncoding=true
+$M jf play "Sine Wave Story" 20 --report || true
+$M jf play "Test Pattern Show - S01E05" 20 --report || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf encoding HardwareAccelerationType=none
+$M jf play "Sine Wave Story" 5 || true
+  ''',
+]

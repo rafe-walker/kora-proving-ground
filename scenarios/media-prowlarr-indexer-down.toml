@@ -1,0 +1,43 @@
+# The (fake) indexer site goes down: Prowlarr cannot reach it, and the arrs
+# that search through Prowlarr get nothing.
+id = "media-prowlarr-indexer-down"
+title = "Media stack: Prowlarr's indexer is down"
+target = "media"
+category = "network"
+time_limit_s = 360
+hold_seconds = 20
+baseline_seconds = 15
+
+[expected]
+playbook = "indexer_down"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "PG Test Indexer"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Connection refused"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+docker stop pg-indexer
+$M arr prowlarr test-indexers
+$M arr sonarr cmd RssSync || true
+$M arr prowlarr cmd CheckHealth
+$M arr prowlarr health
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+docker start pg-indexer
+sleep 3
+$M arr prowlarr test-indexers
+$M arr prowlarr cmd CheckHealth
+  ''',
+]

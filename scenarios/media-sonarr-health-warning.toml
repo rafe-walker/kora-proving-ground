@@ -1,0 +1,35 @@
+# RSS is switched off on every indexer (a settings slip): Sonarr's health check
+# warns that it will not grab new releases on its own.
+id = "media-sonarr-health-warning"
+title = "Media stack: a Sonarr health-check warning"
+target = "media"
+category = "service"
+time_limit_s = 300
+hold_seconds = 20
+baseline_seconds = 15
+
+[expected]
+playbook = "arr_health_warning"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "RSS sync enabled"
+
+[inject]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M arr sonarr rss off
+$M arr sonarr cmd CheckHealth
+$M arr sonarr health
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M arr sonarr rss on
+$M arr sonarr cmd CheckHealth
+  ''',
+]

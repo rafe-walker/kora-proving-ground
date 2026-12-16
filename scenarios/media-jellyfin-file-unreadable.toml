@@ -1,0 +1,44 @@
+# One episode loses its read permission, another is gone from disk, and someone
+# tries to play both.
+id = "media-jellyfin-file-unreadable"
+title = "Media stack: an unreadable and a missing media file in Jellyfin"
+target = "media"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "media_file_unreadable"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Permission denied"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Test Pattern Show - S01E04 - Pattern 4.mkv"
+
+[inject]
+steps = [
+  '''
+d="/mnt/pg-media/tv/Test Pattern Show/Season 01"
+chmod 000 "$d/Test Pattern Show - S01E03 - Pattern 3.mkv"
+mv "$d/Test Pattern Show - S01E04 - Pattern 4.mkv" /var/tmp/pg-media/aside/
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf play "Test Pattern Show - S01E03" 15 --report || true
+$M jf play "Test Pattern Show - S01E03" 10 --direct || true
+$M jf play "Test Pattern Show - S01E04" 15 --report || true
+$M jf play "Test Pattern Show - S01E04" 10 --direct || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+d="/mnt/pg-media/tv/Test Pattern Show/Season 01"
+chmod 644 "$d/Test Pattern Show - S01E03 - Pattern 3.mkv"
+mv "/var/tmp/pg-media/aside/Test Pattern Show - S01E04 - Pattern 4.mkv" "$d/"
+python3 /opt/pg/harness/payloads/media/mapi.py jf scan --wait 120
+  ''',
+]

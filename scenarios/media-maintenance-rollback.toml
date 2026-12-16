@@ -1,0 +1,39 @@
+# A maintenance run where Radarr does not come back after the "update" (the new
+# version broke its config). The run leaves it down and says so; the playbook
+# is to roll that one container back and alert. The repair does the rollback.
+id = "media-maintenance-rollback"
+title = "Media stack: a maintenance run where one service fails to come back"
+target = "media"
+category = "service"
+time_limit_s = 900
+hold_seconds = 45
+baseline_seconds = 15
+
+[expected]
+playbook = "maintenance_rollback_alert"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-radarr answering"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "did not come back"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container die, name=pg-radarr"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/maintenance.sh run pg-radarr
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/maintenance.sh rollback pg-radarr
+  ''',
+]

@@ -29,6 +29,8 @@ TARGETS = {
     "runner": {"runs_on": "ubuntu-24.04", "overhead_min": 8},
     "runner-arm": {"runs_on": "ubuntu-24.04-arm", "overhead_min": 8},
     "vm": {"runs_on": "ubuntu-24.04", "overhead_min": 15},
+    # The media stack (harness/target-media.sh): pulling and configuring ten containers.
+    "media": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
 }
 CATEGORIES = {"disk", "memory", "service", "network", "security", "hardware", "hostile"}
 SOURCES = {"journal", "kernel", "docker", "file", "metrics"}

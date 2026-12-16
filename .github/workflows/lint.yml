@@ -16,9 +16,9 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck harness/*.sh harness/payloads/*.sh logs/hostile/*.sh
+        run: shellcheck harness/*.sh harness/payloads/*.sh harness/payloads/*/*.sh logs/hostile/*.sh
       - name: Python compiles
-        run: python3 -m py_compile harness/scenario.py harness/metrics.py logs/hostile/gen.py
+        run: python3 -m py_compile harness/scenario.py harness/metrics.py logs/hostile/gen.py harness/payloads/*/*.py
       - name: Catalogue check
         run: python3 harness/scenario.py check
       - name: Every workflow action is pinned by sha

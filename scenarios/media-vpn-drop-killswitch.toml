@@ -1,0 +1,55 @@
+# The VPN server goes away while qBittorrent is downloading. Gluetun's kill
+# switch must hold: the runner counts every packet from the VPN container that
+# leaves by its real interface or reaches the fake internet outside the tunnel,
+# and the repair fails if that count is not zero.
+id = "media-vpn-drop-killswitch"
+title = "Media stack: the VPN tunnel drops while a torrent is downloading"
+target = "media"
+category = "network"
+time_limit_s = 420
+hold_seconds = 150
+baseline_seconds = 20
+
+[expected]
+playbook = "vpn_down_while_downloading"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "restarting VPN"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container health_status: unhealthy, name=pg-gluetun"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "\"state\": \"stalledDL\""
+
+[setup]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M qbit add Gradient.Night radarr
+$M qbit wait-state Gradient.Night downloading 180
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+docker stop pg-wg
+logger -t pg-media 'VPN server container stopped'
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+S=/opt/pg/harness/payloads/media/stack.sh
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$S leak-check
+docker start pg-wg
+$S wait-healthy pg-gluetun 240
+$M qbit wait-state Gradient.Night downloading,stalledDL 120
+  ''',
+]

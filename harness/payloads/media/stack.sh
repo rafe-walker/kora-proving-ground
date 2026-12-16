@@ -517,7 +517,9 @@ poller_start() {
 }
 
 poller_stop() {
-  [[ -f $PGM_STATE/poller.pid ]] && kill "$(cat "$PGM_STATE/poller.pid")" 2>/dev/null || true
+  if [[ -f $PGM_STATE/poller.pid ]]; then
+    kill "$(cat "$PGM_STATE/poller.pid")" 2>/dev/null || true
+  fi
 }
 
 # ------------------------------------------------------------------- up

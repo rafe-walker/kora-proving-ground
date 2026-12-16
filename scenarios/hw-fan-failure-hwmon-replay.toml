@@ -1,0 +1,32 @@
+id = "hw-fan-failure-hwmon-replay"
+title = "A fan slows, stops and the CPU temperature climbs: sensors output replayed"
+target = "vm"
+category = "hardware"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "fan-failure"
+
+[[expected.detection]]
+source = "journal"
+template_hint = '0 RPM  (min =  600 RPM)  ALARM'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'CPUTIN:       +88.0'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py hwmon-fan --interval 3 --count 12
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

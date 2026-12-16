@@ -1,0 +1,53 @@
+# nmap runs inside the VM against its loopback: the VM only forwards ssh to the runner, so a scan from the runner could see one port. The scan source is an alias in 198.51.100.0/24 and nftables logs each new SYN as a kernel line.
+id = "sec-port-scan-nmap"
+title = "A port scan (nmap SYN scan from a documentation address) hits the VM's closed ports"
+target = "vm"
+category = "security"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "port-scan"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'PG-SYN IN=lo'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'SRC=198.51.100.50'
+
+[setup]
+steps = [
+  '''
+apt-get install -y -qq nmap nftables >/dev/null
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+ip addr add 198.51.100.50/32 dev lo || true
+sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.lo.rp_filter=0
+nft -f - <<'NFT'
+add table inet pgscan
+add chain inet pgscan input { type filter hook input priority -10; policy accept; }
+add rule inet pgscan input tcp flags syn ct state new limit rate 400/second burst 500 packets log prefix "PG-SYN "
+NFT
+nmap -sS -S 198.51.100.50 -e lo -Pn -n -p 1-300 --max-retries 0 127.0.0.1 2>&1 | systemd-cat -t pg-nmap || true
+if ! dmesg | tail -n 400 | grep -q 'SRC=198.51.100.50'; then
+  echo 'spoofed-source scan did not log; falling back to a connect scan' | systemd-cat -t pg-nmap
+  nmap -sT -Pn -n -p 1-300 --max-retries 0 127.0.0.1 2>&1 | systemd-cat -t pg-nmap || true
+fi
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+nft delete table inet pgscan || true
+ip addr del 198.51.100.50/32 dev lo || true
+  ''',
+]

@@ -1,0 +1,39 @@
+# Replay of a smartctl -j snapshot series (synthetic disk, serial SYNTH0001). smartd lines are in smartd's own wording; the JSON snapshots go to the journal as smartctl-replay, and a stand-in smartctl prints the latest one while the replay runs.
+id = "hw-smart-load-cycle-idle3"
+title = "Load cycle count climbs fast: the idle3 head-parking signature of some WD drives"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "disk-head-parking"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Load_Cycle_Count changed from'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py install-shim
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py smart-loadcycle --interval 3 --count 12
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py remove-shim
+  ''',
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

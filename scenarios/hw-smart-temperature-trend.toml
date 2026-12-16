@@ -1,0 +1,43 @@
+# Replay of a smartctl -j snapshot series (synthetic disk, serial SYNTH0001). smartd lines are in smartd's own wording; the JSON snapshots go to the journal as smartctl-replay, and a stand-in smartctl prints the latest one while the replay runs.
+id = "hw-smart-temperature-trend"
+title = "SMART temperature trends up until the disk passes its limit"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "disk-overheating"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Temperature_Celsius changed from'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'reached limit of 55 Celsius'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py install-shim
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py smart-temp --interval 3 --count 12
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py remove-shim
+  ''',
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

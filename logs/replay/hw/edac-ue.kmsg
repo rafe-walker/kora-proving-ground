@@ -1,0 +1,7 @@
+# An uncorrectable memory error, then the kernel killing the process that owned the page. Real formats, synthetic values.
+# Format per line: <syslog level>message
+<4>EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#0_DIMM#1 (channel:0 slot:1 page:0x7f000 offset:0x40 grain:32 syndrome:0x0 - area:DRAM err_code:0001:0090 socket:0 imc:0 rank:1 bg:0 ba:1 row:2c3d col:18)
+<3>EDAC MC0: 1 UE memory read error on CPU_SrcID#0_MC#0_Chan#0_DIMM#1 (channel:0 slot:1 page:0x7f001 offset:0x0 grain:32 - area:DRAM err_code:0001:0090 socket:0 imc:0 rank:1 bg:0 ba:1 row:2c3d col:18)
+<0>mce: [Hardware Error]: Machine check events logged
+<3>Memory failure: 0x7f001: Killing stress-ng:2411 due to hardware memory corruption
+<3>Memory failure: 0x7f001: recovery action for dirty LRU page: Recovered

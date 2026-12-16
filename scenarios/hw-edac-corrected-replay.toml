@@ -1,0 +1,28 @@
+id = "hw-edac-corrected-replay"
+title = "Corrected memory errors (EDAC CE), replayed in the real skx_edac format"
+target = "vm"
+category = "memory"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ram-correctable-error"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/hw/edac-ce.kmsg 2
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

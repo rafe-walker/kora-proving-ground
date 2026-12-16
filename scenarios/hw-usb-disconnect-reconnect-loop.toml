@@ -1,0 +1,44 @@
+# The VM has no USB bus to unplug, so the SCSI disk removal and re-add are real kernel events and the usb lines are written to /dev/kmsg in their real format.
+id = "hw-usb-disconnect-reconnect-loop"
+title = "A USB-style drive disconnects and reconnects five times (real SCSI removal, replayed USB lines)"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "usb_drive_dropped"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'USB disconnect, device number'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'USB Mass Storage device detected'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'Attached SCSI disk'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh usb-up
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh usb-loop
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh down
+  ''',
+]

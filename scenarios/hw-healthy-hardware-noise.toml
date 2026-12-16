@@ -1,0 +1,55 @@
+# Noise: busy but healthy. Temperatures wobble by a degree or two, fans hold their speed, the machine is on AC. Nothing here may alert or trigger a playbook.
+id = "hw-healthy-hardware-noise"
+title = "Healthy hardware that is polled all the time: SMART, sensors, NVMe and AC power (must not alert)"
+target = "vm"
+category = "hardware"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'smartctl -j -a /dev/sda'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'fan2:         12'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'on-battery:           no'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'media_errors                        : 0'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py install-shim
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py smart-healthy --interval 3 --count 10 &
+/opt/pg/harness/payloads/hw/series.py hwmon-healthy --interval 3 --count 10 &
+/opt/pg/harness/payloads/hw/series.py upower-ac --interval 3 --count 10 &
+/opt/pg/harness/payloads/hw/series.py nvme-smartlog --interval 3 --count 10 &
+wait
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py remove-shim
+  ''',
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

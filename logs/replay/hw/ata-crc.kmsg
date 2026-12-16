@@ -1,0 +1,19 @@
+# SATA cable trouble: interface CRC errors, link resets and speed downgrade, in the kernel's real ata format. Synthetic.
+# Format per line: <syslog level>message
+<6>ata1.00: exception Emask 0x10 SAct 0x0 SErr 0x400100 action 0x6 frozen
+<6>ata1.00: irq_stat 0x08000000, interface fatal error
+<6>ata1: SError: { UnrecovData Handshk }
+<6>ata1.00: failed command: READ DMA EXT
+<6>ata1.00: cmd 25/00:08:00:10:00/00:00:00:00:00/e0 tag 7 dma 4096 in
+<6>ata1.00: status: { DRDY ERR }
+<6>ata1.00: error: { ICRC ABRT }
+<6>ata1: hard resetting link
+<6>ata1: SATA link up 3.0 Gbps (SStatus 123 SControl 300)
+<6>ata1.00: configured for UDMA/133
+<6>ata1.00: exception Emask 0x10 SAct 0x0 SErr 0x400100 action 0x6 frozen
+<6>ata1.00: failed command: READ DMA EXT
+<6>ata1.00: error: { ICRC ABRT }
+<6>ata1: hard resetting link
+<6>ata1: SATA link up 1.5 Gbps (SStatus 113 SControl 310)
+<6>ata1.00: limiting speed to UDMA/100:PIO4
+<6>ata1.00: configured for UDMA/100

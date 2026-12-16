@@ -1,0 +1,51 @@
+id = "sec-ufw-rules-changed"
+title = "ufw rules are added through sudo: an open port and an allowed network"
+target = "vm"
+category = "security"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "firewall-rules-changed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'COMMAND=/usr/sbin/ufw allow 31337/tcp'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'key="pg_fwconfig"'
+
+[setup]
+steps = [
+  '''
+apt-get install -y -qq ufw >/dev/null
+ufw allow 22/tcp
+ufw logging on
+ufw --force enable
+  ''',
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh start
+/opt/pg/harness/payloads/sec/auditd.sh rule -w /etc/ufw/ -p wa -k pg_fwconfig
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+su -s /bin/bash pg -c 'sudo ufw allow 31337/tcp'
+su -s /bin/bash pg -c 'sudo ufw allow from 198.51.100.0/24 to any port 3306'
+su -s /bin/bash pg -c 'sudo ufw deny from 203.0.113.50'
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh stop
+ufw --force disable || true
+ufw --force reset || true
+  ''',
+]

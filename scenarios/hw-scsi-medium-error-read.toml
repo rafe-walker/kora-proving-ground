@@ -1,0 +1,39 @@
+id = "hw-scsi-medium-error-read"
+title = "A SCSI disk with a bad LBA range: reads fail with medium errors"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "disk-medium-errors"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'critical medium error, dev'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'Sense Key : Medium Error'
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh medium-up
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh medium-read
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/scsidbg.sh down
+  ''',
+]

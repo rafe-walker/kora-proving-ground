@@ -1,0 +1,36 @@
+id = "hw-battery-low-upower-replay"
+title = "A laptop on battery drains to critical: upower output replayed"
+target = "vm"
+category = "hardware"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "battery-critical"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'warning-level:       low'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'warning-level:       critical'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'on-battery:           yes'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py upower-drain --interval 3 --count 12
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

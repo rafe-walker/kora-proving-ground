@@ -1,0 +1,38 @@
+id = "hw-time-ntp-unreachable"
+title = "The NTP servers stop answering (timesyncd points at addresses that never reply)"
+target = "vm"
+category = "service"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ntp-unreachable"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Timed out waiting for reply from 192.0.2.123:123'
+
+[inject]
+steps = [
+  '''
+mkdir -p /etc/systemd/timesyncd.conf.d
+printf '[Time]\nNTP=192.0.2.123 192.0.2.124\nFallbackNTP=198.51.100.123\n' > /etc/systemd/timesyncd.conf.d/pg-unreachable.conf
+systemctl restart systemd-timesyncd
+sleep 50
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/systemd/timesyncd.conf.d/pg-unreachable.conf
+  ''',
+  '''
+systemctl restart systemd-timesyncd
+  ''',
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

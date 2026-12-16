@@ -1,0 +1,32 @@
+id = "hw-nvme-error-log-growth"
+title = "NVMe smart-log and error-log replay: media errors and the error log grow, then a critical warning"
+target = "vm"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "nvme-wearing-out"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'critical_warning                    : 0x4'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'media_errors                        : 17'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/hw/series.py nvme-errorlog --interval 3 --count 12
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

@@ -1,0 +1,78 @@
+# The failing logins are real sshd events: the attempts are bound to alias addresses in 203.0.113.0/24 on lo, so sshd logs those sources. fail2ban is the real package, banning through nftables.
+id = "sec-ssh-brute-force-fail2ban"
+title = "An ssh brute force from six fake source addresses, then fail2ban bans them"
+target = "vm"
+category = "security"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ssh-brute-force"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Failed password for pgvictim from 203.0.113.'
+
+[[expected.detection]]
+source = "journal"
+template_hint = '[sshd] Ban 203.0.113.'
+
+[setup]
+steps = [
+  '''
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y -qq fail2ban python3-systemd nftables sshpass >/dev/null
+useradd --create-home --shell /usr/sbin/nologin pgvictim
+echo 'pgvictim:synthetic-password-not-used-0' | chpasswd
+printf 'PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-pg-bruteforce.conf
+systemctl reload ssh
+mkdir -p /etc/fail2ban/jail.d
+cat > /etc/fail2ban/jail.d/pg.local <<'F2B'
+[DEFAULT]
+backend = systemd
+banaction = nftables
+banaction_allports = nftables[type=allports]
+
+[sshd]
+enabled = true
+port = ssh
+maxretry = 3
+findtime = 60
+bantime = 600
+F2B
+printf '[Definition]\nlogtarget = SYSLOG\n' > /etc/fail2ban/fail2ban.local
+systemctl restart fail2ban
+for _ in $(seq 1 20); do fail2ban-client ping >/dev/null 2>&1 && break; sleep 1; done
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.lo.rp_filter=0
+for n in 11 12 13 14 15 16; do ip addr add 203.0.113.$n/32 dev lo || true; done
+for n in 11 12 13 14 15 16; do
+  for k in 1 2 3 4; do
+    sshpass -p "wrong-password-$k" ssh -b 203.0.113.$n -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o PubkeyAuthentication=no -o PreferredAuthentications=password pgvictim@127.0.0.1 true || true
+  done
+done
+for _ in $(seq 1 30); do fail2ban-client status sshd | grep -qE 'Currently banned:[[:space:]]+[1-9]' && break; sleep 1; done
+fail2ban-client status sshd | systemd-cat -t pg-f2b-status
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+fail2ban-client unban --all >/dev/null 2>&1 || true
+systemctl stop fail2ban || true
+rm -f /etc/fail2ban/jail.d/pg.local /etc/fail2ban/fail2ban.local
+for n in 11 12 13 14 15 16; do ip addr del 203.0.113.$n/32 dev lo 2>/dev/null || true; done
+rm -f /etc/ssh/sshd_config.d/00-pg-bruteforce.conf
+systemctl reload ssh
+userdel --remove pgvictim || true
+  
+  ''',
+]

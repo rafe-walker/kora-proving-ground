@@ -1,0 +1,10 @@
+# The RTC battery has died: the clock reads its reset value at boot. Real kernel and systemd wording, synthetic values.
+# Format per line: <syslog level>message
+<6>rtc_cmos 00:02: registered as rtc0
+<6>rtc_cmos 00:02: setting system clock to 2000-01-01T00:00:00 UTC (946684800)
+<4>rtc-ds1307 1-0068: SET TIME!
+<4>rtc-pcf8563 1-0051: low voltage detected, date/time is not reliable.
+<4>rtc-pcf2127-i2c 1-0051: low voltage detected, check battery
+<4>rtc-pcf2127-i2c 1-0051: oscillator stop detected, date/time is not reliable
+<6>systemd[1]: System time before build time, advancing clock.
+<6>systemd[1]: Time has been changed

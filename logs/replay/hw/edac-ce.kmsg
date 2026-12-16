@@ -1,0 +1,4 @@
+# A single bit flips now and then: corrected memory errors in Intel skx_edac's real format. Synthetic: no serials.
+# Format per line: <syslog level>message
+<4>EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x5a9c1 offset:0x6c0 grain:32 syndrome:0x0 - area:DRAM err_code:0001:0090 socket:0 imc:0 rank:0 bg:1 ba:2 row:1a1b col:30)
+<4>EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x5a9c1 offset:0x6c0 grain:32 syndrome:0x0 - area:DRAM err_code:0001:0090 socket:0 imc:0 rank:0 bg:1 ba:2 row:1a1b col:30)

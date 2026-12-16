@@ -1,0 +1,50 @@
+id = "sec-auditd-rule-triggered"
+title = "An auditd watch rule is added and a protected file is then read"
+target = "vm"
+category = "security"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "audit-rule-triggered"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'op=add_rule key="pg_secretread"'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'key="pg_secretread"'
+
+[setup]
+steps = [
+  '''
+useradd --create-home --shell /bin/bash pgmallory
+umask 077
+echo 'api_key = FAKE-EXAMPLE-NOT-A-KEY' > /etc/pg-secret.conf
+  ''',
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh rule -w /etc/pg-secret.conf -p r -k pg_secretread
+cat /etc/pg-secret.conf > /dev/null
+su -s /bin/bash pgmallory -c 'cat /etc/pg-secret.conf' || true
+cat /etc/pg-secret.conf > /dev/null
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/sec/auditd.sh stop
+rm -f /etc/pg-secret.conf
+userdel --remove pgmallory || true
+  ''',
+]

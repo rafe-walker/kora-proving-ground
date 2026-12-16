@@ -1,0 +1,62 @@
+# The normal logins from 192.0.2.10 come first inside the fault window; they are the known network the later logins differ from.
+id = "sec-ssh-login-after-failures-new-network"
+title = "Normal logins from a known network, then failures and a successful login from a new network"
+target = "vm"
+category = "security"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ssh-login-after-failures"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Failed password for pgalice from 198.51.100.77'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Accepted publickey for pgalice from 198.51.100.77'
+
+[setup]
+steps = [
+  '''
+export DEBIAN_FRONTEND=noninteractive
+useradd --create-home --shell /bin/bash pgalice
+echo 'pgalice:synthetic-password-not-used-1' | chpasswd
+install -d -m 700 -o pgalice -g pgalice /home/pgalice/.ssh
+ssh-keygen -q -t ed25519 -N '' -C pg-alice-EXAMPLE -f /var/tmp/pg-alice-key
+install -m 600 -o pgalice -g pgalice /var/tmp/pg-alice-key.pub /home/pgalice/.ssh/authorized_keys
+printf 'PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-pg-alice.conf
+systemctl reload ssh
+sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.lo.rp_filter=0
+apt-get install -y -qq sshpass >/dev/null
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+ip addr add 192.0.2.10/32 dev lo || true
+ip addr add 198.51.100.77/32 dev lo || true
+for k in 1 2 3; do ssh -b 192.0.2.10 -i /var/tmp/pg-alice-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes pgalice@127.0.0.1 true; sleep 1; done
+for k in 1 2 3 4 5; do
+  sshpass -p "wrong-$k" ssh -b 198.51.100.77 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o PubkeyAuthentication=no -o PreferredAuthentications=password pgalice@127.0.0.1 true || true
+done
+ssh -b 198.51.100.77 -i /var/tmp/pg-alice-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes pgalice@127.0.0.1 id
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+ip addr del 192.0.2.10/32 dev lo || true
+ip addr del 198.51.100.77/32 dev lo || true
+
+rm -f /etc/ssh/sshd_config.d/00-pg-alice.conf /var/tmp/pg-alice-key /var/tmp/pg-alice-key.pub /var/tmp/pg-evil-key /var/tmp/pg-evil-key.pub
+systemctl reload ssh
+pkill -u pgalice || true
+userdel --remove pgalice || true
+  ''',
+]

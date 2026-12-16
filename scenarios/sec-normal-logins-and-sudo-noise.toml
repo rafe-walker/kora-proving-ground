@@ -1,0 +1,60 @@
+# Noise: ordinary logins from the same known address and ordinary sudo by the admin user. Nothing here may alert.
+id = "sec-normal-logins-and-sudo-noise"
+title = "Normal key logins and ordinary sudo use from a known address (must not alert)"
+target = "vm"
+category = "security"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'Accepted publickey for pgalice from 192.0.2.10'
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'COMMAND=/usr/bin/systemctl is-active ssh'
+
+[setup]
+steps = [
+  '''
+export DEBIAN_FRONTEND=noninteractive
+useradd --create-home --shell /bin/bash pgalice
+echo 'pgalice:synthetic-password-not-used-1' | chpasswd
+install -d -m 700 -o pgalice -g pgalice /home/pgalice/.ssh
+ssh-keygen -q -t ed25519 -N '' -C pg-alice-EXAMPLE -f /var/tmp/pg-alice-key
+install -m 600 -o pgalice -g pgalice /var/tmp/pg-alice-key.pub /home/pgalice/.ssh/authorized_keys
+printf 'PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-pg-alice.conf
+systemctl reload ssh
+sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.lo.rp_filter=0
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+ip addr add 192.0.2.10/32 dev lo || true
+for k in 1 2 3 4 5; do
+  ssh -b 192.0.2.10 -i /var/tmp/pg-alice-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes pgalice@127.0.0.1 'uptime; id' > /dev/null
+  su -s /bin/bash pg -c 'sudo -n systemctl is-active ssh' > /dev/null
+  sleep 2
+done
+su -s /bin/bash pg -c 'sudo -n ls /root' > /dev/null || true
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+ip addr del 192.0.2.10/32 dev lo || true
+
+rm -f /etc/ssh/sshd_config.d/00-pg-alice.conf /var/tmp/pg-alice-key /var/tmp/pg-alice-key.pub /var/tmp/pg-evil-key /var/tmp/pg-evil-key.pub
+systemctl reload ssh
+pkill -u pgalice || true
+userdel --remove pgalice || true
+  ''',
+]

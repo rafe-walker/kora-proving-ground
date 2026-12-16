@@ -1,0 +1,32 @@
+id = "hw-cpu-thermal-throttle-replay"
+title = "CPU thermal throttling lines (core and package), replayed in the kernel's format"
+target = "vm"
+category = "hardware"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "cpu-overheating"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'Package temperature above threshold, cpu clock throttled'
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'Core temperature above threshold, cpu clock throttled'
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/hw/thermal.kmsg 1
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

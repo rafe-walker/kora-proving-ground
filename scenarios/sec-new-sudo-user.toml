@@ -1,0 +1,42 @@
+id = "sec-new-sudo-user"
+title = "A new user is created, added to the sudo group and given passwordless sudo"
+target = "vm"
+category = "security"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "new-privileged-user"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'new user: name=pgnewadmin'
+
+[[expected.detection]]
+source = "journal"
+template_hint = "add 'pgnewadmin' to group 'sudo'"
+
+[[expected.detection]]
+source = "journal"
+template_hint = 'pgnewadmin : '
+
+[inject]
+steps = [
+  '''
+useradd --create-home --shell /bin/bash pgnewadmin
+usermod -aG sudo pgnewadmin
+echo 'pgnewadmin ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-pgnewadmin
+chmod 440 /etc/sudoers.d/90-pgnewadmin
+su -s /bin/bash pgnewadmin -c 'sudo -n id'
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/sudoers.d/90-pgnewadmin
+userdel --remove pgnewadmin || true
+  ''',
+]

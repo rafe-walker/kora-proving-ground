@@ -1,0 +1,39 @@
+id = "hw-ecc-errors-rising-trend"
+title = "Correctable memory errors that climb round after round: the dying-RAM signature"
+target = "vm"
+category = "memory"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ram-dying"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = 'CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0'
+
+[inject]
+steps = [
+  '''
+page=368000
+for round in 1 2 3 4 5 6; do
+  count=$((1 << (round - 1)))
+  [ "$count" -le 24 ] || count=24
+  for k in $(seq 1 "$count"); do
+    page=$((page + 7))
+    printf '<4>EDAC MC0: 1 CE memory read error on CPU_SrcID#0_MC#0_Chan#1_DIMM#0 (channel:1 slot:0 page:0x%x offset:0x%x grain:32 syndrome:0x0 - area:DRAM err_code:0001:0090 socket:0 imc:0 rank:0 bg:1 ba:2 row:1a1b col:30)\n' "$page" $((k * 64)) > /dev/kmsg
+    sleep 0.2
+  done
+  sleep 4
+done
+  
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

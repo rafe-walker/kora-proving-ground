@@ -1,0 +1,13 @@
+# Raspberry Pi under-voltage, in the kernel's real message formats. Synthetic: no serials.
+# Format per line: <syslog level>message
+<4>hwmon hwmon2: Undervoltage detected!
+<4>hwmon hwmon2: Voltage normalised
+<4>hwmon hwmon2: Undervoltage detected!
+<4>hwmon hwmon2: Voltage normalised
+<4>hwmon hwmon2: Undervoltage detected!
+<4>hwmon hwmon2: Voltage normalised
+<4>hwmon hwmon2: Undervoltage detected!
+<4>hwmon hwmon2: Voltage normalised
+<4>hwmon hwmon2: Undervoltage detected!
+<4>hwmon hwmon2: Voltage normalised
+<4>hwmon hwmon2: Undervoltage detected!

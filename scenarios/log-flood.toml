@@ -1,0 +1,32 @@
+id = "log-flood"
+title = "One program floods the journal with hundreds of thousands of lines"
+target = "runner"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "log-flood"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-flood: connection reset by peer"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Suppressed"
+
+[inject]
+steps = [
+  '''
+seq 1 300000 | sed 's/^/pg-flood: connection reset by peer while handling request /' | systemd-cat -t pg-flood
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-flood 'flood finished'
+  ''',
+]

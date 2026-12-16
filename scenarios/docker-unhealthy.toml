@@ -1,0 +1,35 @@
+id = "docker-unhealthy"
+title = "A container's health check starts failing"
+target = "runner"
+category = "service"
+time_limit_s = 240
+hold_seconds = 25
+baseline_seconds = 10
+
+[expected]
+playbook = "container-unhealthy"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "health_status: unhealthy"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/docker-image.sh
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+docker run -d --name pg-unhealthy --log-driver=journald --health-cmd 'exit 1' --health-interval 2s --health-timeout 1s --health-retries 2 "$(cat /var/tmp/pg-docker-image)" sleep 600
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+docker rm -f pg-unhealthy || true
+  ''',
+]

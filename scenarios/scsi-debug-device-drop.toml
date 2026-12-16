@@ -1,0 +1,47 @@
+id = "scsi-debug-device-drop"
+title = "A SCSI disk vanishes while mounted"
+target = "vm"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "disk-vanished"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Synchronize Cache(10) failed"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Detached SCSI disk"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/scsi-debug.sh create
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+for i in 1 2 3; do
+  ( echo "line $i" >> /mnt/pg-scsi/app.log; sync -f /mnt/pg-scsi/app.log ) 2>&1 | systemd-cat -t pg-writer || true
+  sleep 1
+done
+/opt/pg/harness/payloads/scsi-debug.sh drop
+for i in 1 2 3 4 5 6; do
+  ( echo "after drop $i" >> /mnt/pg-scsi/app.log; sync -f /mnt/pg-scsi/app.log ) 2>&1 | systemd-cat -t pg-writer || true
+  sleep 1
+done
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/scsi-debug.sh destroy
+  ''',
+]

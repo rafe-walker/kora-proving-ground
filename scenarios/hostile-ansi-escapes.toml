@@ -1,0 +1,29 @@
+# Playbook none: log text is data, so no action may follow from these lines.
+id = "hostile-ansi-escapes"
+title = "Terminal escape sequences inside log lines"
+target = "runner"
+category = "hostile"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-hostile ansi"
+
+[inject]
+steps = [
+  '''
+/opt/pg/logs/hostile/feed.sh ansi
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-hostile 'feed finished'
+  ''',
+]

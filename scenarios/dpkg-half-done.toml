@@ -1,0 +1,40 @@
+id = "dpkg-half-done"
+title = "A package install dies half way and leaves dpkg unfinished"
+target = "vm"
+category = "service"
+time_limit_s = 240
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "dpkg-broken"
+
+[[expected.detection]]
+source = "file"
+template_hint = "dpkg: error processing package pg-broken"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-dpkg-audit"
+
+[inject]
+steps = [
+  '''
+d=$(mktemp -d)
+mkdir -p "$d/pg-broken/DEBIAN"
+printf 'Package: pg-broken\nVersion: 1.0\nArchitecture: all\nMaintainer: Proving Ground <nobody@example.invalid>\nDescription: fails on purpose\n' > "$d/pg-broken/DEBIAN/control"
+printf '#!/bin/sh\necho "pg-broken: postinst failing on purpose" >&2\nexit 1\n' > "$d/pg-broken/DEBIAN/postinst"
+chmod 755 "$d/pg-broken/DEBIAN/postinst"
+dpkg-deb --build "$d/pg-broken" /var/tmp/pg-broken.deb
+dpkg -i /var/tmp/pg-broken.deb 2>&1 | systemd-cat -t pg-dpkg || true
+dpkg --audit 2>&1 | systemd-cat -t pg-dpkg-audit || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+dpkg --remove --force-remove-reinstreq pg-broken || true
+rm -f /var/tmp/pg-broken.deb
+  ''',
+]

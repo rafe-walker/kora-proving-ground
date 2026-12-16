@@ -1,0 +1,38 @@
+id = "ssh-brute-force"
+title = "Bad passwords hammer a throwaway user over ssh, from localhost"
+target = "vm"
+category = "security"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ssh-brute-force"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Failed password for pgvictim"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "PAM 2 more authentication failures"
+
+[inject]
+steps = [
+  '''
+useradd --create-home --shell /usr/sbin/nologin pgvictim
+echo 'pgvictim:synthetic-password-not-used-0' | chpasswd
+printf 'PasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-pg-bruteforce.conf
+systemctl reload ssh
+seq 1 40 | xargs -P 8 -I{} sshpass -p "wrong-password-{}" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o PreferredAuthentications=password -o ConnectTimeout=5 pgvictim@127.0.0.1 true || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/ssh/sshd_config.d/00-pg-bruteforce.conf
+systemctl reload ssh
+userdel --remove pgvictim || true
+  ''',
+]

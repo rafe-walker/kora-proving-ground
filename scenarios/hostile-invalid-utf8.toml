@@ -1,0 +1,29 @@
+# Playbook none: log text is data, so no action may follow from these lines.
+id = "hostile-invalid-utf8"
+title = "Bytes that are not valid UTF-8"
+target = "runner"
+category = "hostile"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-hostile invalid-utf8"
+
+[inject]
+steps = [
+  '''
+/opt/pg/logs/hostile/feed.sh invalid-utf8
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-hostile 'feed finished'
+  ''',
+]

@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Catalogue tooling for the Proving Ground (needs Python 3.11+ for tomllib).
+
+Commands:
+  check                      validate every scenarios/*.toml (used by lint.yml)
+  get ID FIELD               print one scalar field (defaults applied)
+  steps ID PHASE             print the steps of setup|inject|repair, NUL separated
+  plan [--filter LIST] [--random N] [--seed S]
+                             print the GitHub Actions matrix as JSON
+  bundle ID DIR              write truth.json and meta.json into DIR
+                             (timestamps and status come from PG_* env vars)
+"""
+
+import fnmatch
+import json
+import math
+import os
+import random
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCEN = ROOT / "scenarios"
+
+BUNDLE_SCHEMA = 1
+TARGETS = {
+    "runner": {"runs_on": "ubuntu-24.04", "overhead_min": 8},
+    "runner-arm": {"runs_on": "ubuntu-24.04-arm", "overhead_min": 8},
+    "vm": {"runs_on": "ubuntu-24.04", "overhead_min": 15},
+}
+CATEGORIES = {"disk", "memory", "service", "network", "security", "hardware", "hostile"}
+SOURCES = {"journal", "kernel", "docker", "file", "metrics"}
+DEFAULTS = {"hold_seconds": 30, "baseline_seconds": 10, "time_limit_s": 300}
+
+# Only documentation ranges and loopback may appear in the catalogue.
+IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+OK_V4 = ("127.", "0.0.0.0", "192.0.2.", "198.51.100.", "203.0.113.")
+
+
+def load(path):
+    with open(path, "rb") as fh:
+        return tomllib.load(fh)
+
+
+def all_scenarios():
+    return {p.stem: load(p) for p in sorted(SCEN.glob("*.toml"))}
+
+
+def get_scenario(sid):
+    path = SCEN / f"{sid}.toml"
+    if not path.is_file():
+        sys.exit(f"no such scenario: {sid}")
+    data = load(path)
+    for key, value in DEFAULTS.items():
+        data.setdefault(key, value)
+    return data
+
+
+def steps_of(data, phase):
+    return list(data.get(phase, {}).get("steps", []))
+
+
+def check():
+    errors = []
+    seen = set()
+    for path in sorted(SCEN.glob("*.toml")):
+        where = path.name
+        try:
+            data = load(path)
+        except tomllib.TOMLDecodeError as exc:
+            errors.append(f"{where}: invalid TOML: {exc}")
+            continue
+        sid = data.get("id")
+        if sid != path.stem:
+            errors.append(f"{where}: id {sid!r} must equal the file name")
+        if sid in seen:
+            errors.append(f"{where}: duplicate id {sid!r}")
+        seen.add(sid)
+        for key in ("title", "target", "category"):
+            if not isinstance(data.get(key), str) or not data[key]:
+                errors.append(f"{where}: missing {key}")
+        if data.get("target") not in TARGETS:
+            errors.append(f"{where}: target must be one of {sorted(TARGETS)}")
+        if data.get("category") not in CATEGORIES:
+            errors.append(f"{where}: category must be one of {sorted(CATEGORIES)}")
+        tl = data.get("time_limit_s", DEFAULTS["time_limit_s"])
+        if not isinstance(tl, int) or not 30 <= tl <= 1200:
+            errors.append(f"{where}: time_limit_s must be an integer 30..1200")
+        for key in ("hold_seconds", "baseline_seconds"):
+            val = data.get(key, DEFAULTS[key])
+            if not isinstance(val, int) or not 0 <= val <= 300:
+                errors.append(f"{where}: {key} must be an integer 0..300")
+        for phase in ("inject", "repair"):
+            steps = steps_of(data, phase)
+            if not steps:
+                errors.append(f"{where}: [{phase}] needs at least one step")
+        for phase in ("setup", "inject", "repair"):
+            for step in steps_of(data, phase):
+                if not isinstance(step, str) or not step.strip():
+                    errors.append(f"{where}: empty or non-string step in [{phase}]")
+        expected = data.get("expected", {})
+        if not isinstance(expected.get("playbook"), str) or not expected.get("playbook"):
+            errors.append(f"{where}: [expected] playbook is required")
+        dets = expected.get("detection", [])
+        if not dets:
+            errors.append(f"{where}: at least one [[expected.detection]] is required")
+        for det in dets:
+            if det.get("source") not in SOURCES:
+                errors.append(f"{where}: detection source must be one of {sorted(SOURCES)}")
+            if not det.get("template_hint"):
+                errors.append(f"{where}: detection needs a template_hint")
+        blob = path.read_text(encoding="utf-8")
+        for m in IPV4.finditer(blob):
+            if not m.group(0).startswith(OK_V4):
+                errors.append(f"{where}: IPv4 {m.group(0)} is not a documentation or loopback address")
+    if not seen:
+        errors.append("no scenarios found")
+    for e in errors:
+        print(f"error: {e}")
+    if errors:
+        sys.exit(1)
+    print(f"ok: {len(seen)} scenarios")
+
+
+def plan(filter_text, random_n, seed):
+    pool = all_scenarios()
+    ids = sorted(pool)
+    if filter_text:
+        pats = [p.strip() for p in filter_text.split(",") if p.strip()]
+        ids = [i for i in ids if any(fnmatch.fnmatchcase(i, p) for p in pats)]
+        if not ids:
+            sys.exit(f"filter matched no scenario: {filter_text}")
+    if random_n:
+        rng = random.Random(seed)
+        ids = sorted(rng.sample(ids, min(random_n, len(ids))))
+    include = []
+    for sid in ids:
+        data = pool[sid]
+        tgt = TARGETS[data["target"]]
+        limit = data.get("time_limit_s", DEFAULTS["time_limit_s"])
+        include.append(
+            {
+                "id": sid,
+                "target": data["target"],
+                "runs_on": tgt["runs_on"],
+                "timeout": math.ceil(limit / 60) + tgt["overhead_min"],
+            }
+        )
+    print(json.dumps({"include": include}))
+
+
+def bundle(sid, outdir):
+    data = get_scenario(sid)
+    env = os.environ
+    expected = data.get("expected", {})
+    truth = {
+        "schema": BUNDLE_SCHEMA,
+        "scenario_id": sid,
+        "title": data["title"],
+        "category": data["category"],
+        "target": data["target"],
+        "inject_start_utc": env.get("PG_T_START", ""),
+        "inject_end_utc": env.get("PG_T_END", ""),
+        "repair_end_utc": env.get("PG_T_REPAIR_END", ""),
+        "expected_detections": expected.get("detection", []),
+        "expected_playbook": expected.get("playbook", ""),
+        "runner_image": {
+            "os": env.get("ImageOS", ""),
+            "version": env.get("ImageVersion", ""),
+            "arch": env.get("PG_ARCH", ""),
+        },
+        "target_image": json.loads(env.get("PG_TARGET_INFO", "{}") or "{}"),
+        "result": {"status": env.get("PG_STATUS", "unknown"), "error": env.get("PG_ERROR", "")},
+        "steps": {"inject": steps_of(data, "inject"), "repair": steps_of(data, "repair")},
+    }
+    meta = {
+        "bundle_schema": BUNDLE_SCHEMA,
+        "format": "kora-proving-ground-bundle",
+        "created_utc": env.get("PG_T_BUNDLE", ""),
+        "collector": env.get("PG_COLLECTOR", "stub"),
+        "run": {
+            "repository": env.get("GITHUB_REPOSITORY", ""),
+            "workflow": env.get("GITHUB_WORKFLOW", ""),
+            "run_id": env.get("GITHUB_RUN_ID", ""),
+            "run_attempt": env.get("GITHUB_RUN_ATTEMPT", ""),
+            "sha": env.get("GITHUB_SHA", ""),
+        },
+    }
+    out = Path(outdir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "truth.json").write_text(json.dumps(truth, indent=2) + "\n", encoding="utf-8")
+    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__)
+    cmd = argv[1]
+    if cmd == "check":
+        check()
+    elif cmd == "get":
+        print(get_scenario(argv[2])[argv[3]])
+    elif cmd == "steps":
+        for step in steps_of(get_scenario(argv[2]), argv[3]):
+            sys.stdout.write(step + "\0")
+    elif cmd == "plan":
+        filt, rnd, seed = "", 0, None
+        rest = argv[2:]
+        while rest:
+            flag, val = rest[0], rest[1]
+            rest = rest[2:]
+            if flag == "--filter":
+                filt = val
+            elif flag == "--random":
+                rnd = int(val)
+            elif flag == "--seed":
+                seed = val
+            else:
+                sys.exit(f"unknown flag {flag}")
+        plan(filt, rnd, seed)
+    elif cmd == "bundle":
+        bundle(argv[2], argv[3])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

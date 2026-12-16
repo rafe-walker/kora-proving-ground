@@ -1,0 +1,36 @@
+id = "segfault-burst"
+title = "A program segfaults over and over"
+target = "runner"
+category = "memory"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "process-segfault"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "segfault at"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "dumped core"
+
+[inject]
+steps = [
+  '''
+ulimit -c 0
+for i in $(seq 1 25); do
+  python3 -c 'import ctypes; ctypes.string_at(0)' 2>/dev/null || true
+  sleep 0.5
+done
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-segv 'segfault burst over'
+  ''',
+]

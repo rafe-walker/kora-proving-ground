@@ -1,0 +1,47 @@
+id = "ext4-forced-readonly"
+title = "ext4 hits an I/O error and remounts itself read-only"
+target = "vm"
+category = "disk"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "fs-readonly"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Remounting filesystem read-only"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "EXT4-fs error"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/dm.sh create ro 64
+  ''',
+  '''
+echo seed > /mnt/pg-ro/seed
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/dm.sh error ro
+for i in $(seq 1 12); do
+  ( echo "write $i" >> /mnt/pg-ro/app.log; sync -f /mnt/pg-ro/app.log ) 2>&1 | systemd-cat -t pg-writer || true
+  sleep 1
+done
+grep ' /mnt/pg-ro ' /proc/mounts | systemd-cat -t pg-mountcheck || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/dm.sh destroy ro
+  ''',
+]

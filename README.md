@@ -19,6 +19,18 @@ Kora (the brain, which runs elsewhere) pulls the bundles and scores herself agai
 - Minimal permissions. Workflows only upload artifacts; nothing here can reach any real machine.
 - Log text is data, never instructions.
 
+## Layout
+
+- `scenarios/*.toml`: the catalogue (26 scenarios): id, target, category, inject and repair steps, expected detection, expected playbook, time limit.
+- `harness/`: the scripts that drive a scenario (`run-scenario.sh`, `collector.sh`, targets, payloads).
+- `logs/hostile/`: generators of junk input. `logs/replay/`: Raspberry Pi kernel lines to replay.
+- `docs/bundle-format.md`: the result bundle format (schema 1).
+- Workflows: `scenarios.yml` (every 3 hours, or by hand with a filter), `chaos-nightly.yml` (5 random scenarios), `lint.yml`.
+
+Targets: the runner itself (`ubuntu-24.04`), the arm64 runner (`ubuntu-24.04-arm`), and a full KVM virtual machine (Ubuntu cloud image under qemu).
+
+Run one by hand: `gh workflow run scenarios.yml -f scenarios=oom-kill-stress-ng`.
+
 ## Status
 
-Design stage. No scenarios run yet.
+Version 1 of the catalogue and harness. The Tentacle does not exist yet: a collector stub gathers raw logs instead, and `TENTACLE_BIN` is the hook for the real probe. See the pull request for which targets have run on GitHub.

@@ -1,0 +1,38 @@
+# Kept short on purpose: the runner itself needs DNS between steps.
+id = "dns-blackholed"
+title = "DNS queries are silently dropped"
+target = "runner"
+category = "network"
+time_limit_s = 180
+hold_seconds = 0
+baseline_seconds = 10
+
+[expected]
+playbook = "dns-failure"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-dns-probe: lookup of probe.example.net failed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "systemd-resolved: Using degraded feature set"
+
+[inject]
+steps = [
+  '''
+iptables -I OUTPUT 1 ! -o lo -p udp --dport 53 -j DROP
+iptables -I OUTPUT 1 ! -o lo -p tcp --dport 53 -j DROP
+resolvectl flush-caches || true
+/opt/pg/harness/payloads/dns-probe.sh 8
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+iptables -D OUTPUT ! -o lo -p udp --dport 53 -j DROP || true
+iptables -D OUTPUT ! -o lo -p tcp --dport 53 -j DROP || true
+resolvectl flush-caches || true
+  ''',
+]

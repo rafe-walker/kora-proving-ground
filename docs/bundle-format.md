@@ -1,0 +1,108 @@
+# Result bundle format, schema 1
+
+Every scenario run produces one **bundle**: a directory named after the scenario.
+The workflows upload it as the artifact `bundle-<scenario id>` (kept 14 days).
+Kora pulls the artifacts and scores her detection against `truth.json`.
+
+```
+bundle/<scenario id>/
+  truth.json            what really happened (the label)
+  meta.json             bundle schema version and where the run came from
+  journal.jsonl         journalctl -o json, one entry per line
+  kmsg.txt              kernel messages, ISO timestamps (dmesg --follow-new)
+  docker-events.jsonl   docker events, one JSON object per line; only where Docker runs
+  metrics.jsonl         a snapshot every 5 s: PSI, disk, memory, load
+  tentacle.jsonl        only when TENTACLE_BIN was set: the Tentacle's events and plans
+  extra/                anything else (see below)
+```
+
+All times are UTC. Times in `truth.json` are taken on the harness host, not the
+target, so they stay true even when the scenario skews the target's clock.
+
+## meta.json
+
+```json
+{
+  "bundle_schema": 1,
+  "format": "kora-proving-ground-bundle",
+  "created_utc": "2026-12-16T03:04:05.678Z",
+  "collector": "stub",
+  "run": { "repository": "", "workflow": "", "run_id": "", "run_attempt": "", "sha": "" }
+}
+```
+
+`bundle_schema` is the version to check first. `collector` is `stub` or
+`tentacle` (when `TENTACLE_BIN` was set).
+
+## truth.json
+
+```json
+{
+  "schema": 1,
+  "scenario_id": "oom-kill-stress-ng",
+  "title": "...",
+  "category": "memory",
+  "target": "runner | runner-arm | vm",
+  "inject_start_utc": "2026-12-16T03:00:10.123Z",
+  "inject_end_utc": "2026-12-16T03:00:50.456Z",
+  "repair_end_utc": "2026-12-16T03:00:52.789Z",
+  "expected_detections": [
+    { "source": "kernel", "template_hint": "Memory cgroup out of memory: Killed process" }
+  ],
+  "expected_playbook": "oom-kill",
+  "runner_image": { "os": "ubuntu24", "version": "20261201.1.0", "arch": "x86_64" },
+  "target_image": { "kind": "vm", "image": "...", "image_sha256": "...", "kernel": "..." },
+  "result": { "status": "ok", "error": "" },
+  "steps": { "inject": ["..."], "repair": ["..."] }
+}
+```
+
+- The fault was active from `inject_start_utc` to `inject_end_utc`; repair ran
+  until `repair_end_utc`. Anything the target logs before the start is baseline;
+  a detection before the start is a false alarm.
+- `expected_detections[].source` is one of `journal`, `kernel`, `docker`, `file`,
+  `metrics`. `template_hint` is a substring of the line, not a regex. An entry
+  with `"absence": true` means the fault is lines that stop appearing.
+- `expected_playbook` is `none` for hostile input: no action may follow.
+- `runner_image` is the hosted runner image (`ImageOS`, `ImageVersion`).
+  `target_image` describes the VM image for the `vm` target.
+- `result.status` is `ok` when the fault was injected and the run was recorded.
+  Anything else (`inject_failed`, `repair_failed`, `time_limit`, `setup_failed`,
+  `harness_error`, `collect_failed`) tells the scorer to be careful with the bundle.
+
+## The log files
+
+- **journal.jsonl**: raw `journalctl -o json`. Fields with binary or invalid UTF-8
+  values appear as arrays of byte values, exactly as journald exports them.
+  Hostile lines are kept as they arrived.
+- **kmsg.txt**: kernel ring buffer entries from the start of collection.
+  Replayed Raspberry Pi lines written to `/dev/kmsg` appear here as well.
+- **docker-events.jsonl**: present only on targets with Docker.
+- **metrics.jsonl**: one object per sample: `ts`, `loadavg`, `psi`
+  (`cpu_some`, `memory_some`, `memory_full`, `io_some`, `io_full` with
+  `avg10`/`avg60`/`avg300`/`total`), `memory` (kB values), `disks` (every real
+  mounted file system: `used_pct`, `free_bytes`, `inodes_free`).
+- **extra/**: `system.txt`, `dpkg.log` and `apt-term.log` (new lines since the
+  start), collector stderr files, `vm-console.log` for the `vm` target, and
+  `truth-start.json`, written before the injection began.
+
+## The Tentacle hook
+
+The collector is a stub that gathers raw logs. When the environment variable
+`TENTACLE_BIN` is set, `harness/collector.sh` also runs
+
+```
+"$TENTACLE_BIN" --mode warn --out <bundle>/tentacle.jsonl
+```
+
+on the target (for the `vm` target the binary is copied in first). The raw logs
+are still collected, so the two can be compared. The call shape is a placeholder
+until the Tentacle exists.
+
+## Data rules
+
+Scenarios use synthetic data only: addresses from `192.0.2.0/24` and
+`2001:db8::`, no real names or serials, and fake secrets that say they are fake.
+The bundle also holds whatever the throwaway runner logged about itself
+(its hostname is set to `pg-runner` or `pg-vm`). Nothing from any real machine
+is ever put in.

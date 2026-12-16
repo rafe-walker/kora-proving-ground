@@ -1,0 +1,4 @@
+bundle/
+vm-work/
+*.qcow2
+*.img

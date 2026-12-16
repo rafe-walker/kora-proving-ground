@@ -1,0 +1,33 @@
+id = "oom-kill-stress-ng"
+title = "A cgroup runs out of memory and the kernel kills the worker"
+target = "runner"
+category = "memory"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+packages = ["stress-ng"]
+
+[expected]
+playbook = "oom-kill"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Memory cgroup out of memory: Killed process"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-oom.service: A process of this unit has been killed by the OOM killer"
+
+[inject]
+steps = [
+  '''
+systemd-run --unit=pg-oom --wait --collect -p MemoryMax=256M -p MemorySwapMax=0 stress-ng --vm 1 --vm-bytes 1G --vm-keep --oomable --timeout 25s || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+systemctl reset-failed pg-oom.service 2>/dev/null || true
+  ''',
+]

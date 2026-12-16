@@ -1,0 +1,44 @@
+# The fill is on a loop-mounted file system, never the runner's root disk.
+id = "disk-fill-100"
+title = "A file system fills to 100% and writes fail"
+target = "runner"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "disk-full"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "No space left on device"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "disk used_pct reaches 100"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/loopfs.sh create fill 64
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+dd if=/dev/zero of=/mnt/pg-fill/filler bs=1M 2>&1 | systemd-cat -t pg-filler || true
+for i in $(seq 1 12); do
+  ( echo "event $i" >> /mnt/pg-fill/app.log ) 2>&1 | systemd-cat -t pg-writer || true
+  sleep 1
+done
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/loopfs.sh destroy fill
+  ''',
+]

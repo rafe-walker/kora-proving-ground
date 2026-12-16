@@ -1,0 +1,32 @@
+id = "rpi-undervoltage-replay-arm64"
+title = "Raspberry Pi under-voltage messages replayed on an arm64 kernel"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-undervoltage"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Undervoltage detected!"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Voltage normalised"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/rpi-undervoltage.kmsg 1
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

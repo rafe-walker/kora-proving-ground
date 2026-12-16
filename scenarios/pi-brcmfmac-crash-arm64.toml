@@ -1,0 +1,44 @@
+id = "pi-brcmfmac-crash-arm64"
+title = "The Wi-Fi firmware crashes and the driver reloads it (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 136
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-wifi-firmware-crash"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "brcmfmac: brcmf_fw_crashed: Firmware has halted or crashed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "CTRL-EVENT-DISCONNECTED"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/brcmfmac-crash.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'brcmfmac: brcmf_fw_crashed: Firmware has halted or crashed' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

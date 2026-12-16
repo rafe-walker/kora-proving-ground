@@ -1,0 +1,44 @@
+id = "pi-usb-overcurrent-arm64"
+title = "A USB port trips its over-current protection and the device flaps (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 150
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-usb-overcurrent"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "usb usb1-port3: over-current condition"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "unable to enumerate USB device"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/usb-overcurrent.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'usb usb1-port3: over-current condition' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

@@ -1,0 +1,48 @@
+id = "pi-temp-soft-limit"
+title = "The CPU reaches the soft temperature limit and the clock is trimmed"
+target = "vm"
+category = "hardware"
+time_limit_s = 172
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-overtemp"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "throttled=0x80008"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "temp=81.5'C"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/vcgencmd-stub.sh install
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/temp-soft-limit.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh journal 'throttled=0x80008' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/vcgencmd-stub.sh remove
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

@@ -1,0 +1,45 @@
+# PiKVM lines follow the published log format; no live PiKVM was used.
+id = "pikvm-kvmd-restart-loop-arm64"
+title = "PiKVM's kvmd daemon crashes and systemd restarts it until the start limit is hit (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 165
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "pikvm-kvmd-restart-loop"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "kvmd.service: Scheduled restart job, restart counter is at 3."
+
+[[expected.detection]]
+source = "journal"
+template_hint = "kvmd.service: Failed with result 'start-limit-hit'."
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/pikvm-kvmd-restarts.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh journal 'kvmd.service: Scheduled restart job, restart counter is at 3.' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

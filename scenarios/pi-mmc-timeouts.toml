@@ -1,0 +1,44 @@
+id = "pi-mmc-timeouts"
+title = "The SD card times out (mmc0 -110) with the controller register dump"
+target = "vm"
+category = "hardware"
+time_limit_s = 166
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-sd-card-errors"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmc0: Timeout waiting for hardware interrupt."
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmcblk0: error -110 sending status command"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/mmc-timeouts.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'mmc0: Timeout waiting for hardware interrupt.' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

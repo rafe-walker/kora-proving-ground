@@ -1,0 +1,44 @@
+id = "pi-undervoltage-cycles-arm64"
+title = "Under-voltage detected and cleared again and again as the load moves (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 190
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-undervoltage"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "hwmon hwmon2: Undervoltage detected!"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "hwmon hwmon2: Voltage normalised"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/undervoltage.tl --speed 2
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'hwmon hwmon2: Undervoltage detected!' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

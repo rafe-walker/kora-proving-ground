@@ -1,0 +1,41 @@
+# Negative scenario: normal boot output. Playbook none.
+id = "pi-normal-boot-arm64"
+title = "A normal boot and settle: busy but healthy (nothing to alert on) (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 142
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Booting Linux on physical CPU 0x0000000000"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/normal-boot.tl --speed 2
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'Booting Linux on physical CPU 0x0000000000' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

@@ -1,0 +1,53 @@
+# The decode of each value is in logs/replay/pi/throttled-values.tsv.
+id = "pi-throttled-values-arm64"
+title = "Every vcgencmd get_throttled value, from 0x0 to 0xf000f, with the matching kernel lines (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 197
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-throttled"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "throttled=0x50005"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "throttled=0xf000f"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "hwmon hwmon2: Undervoltage detected!"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/vcgencmd-stub.sh install
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/throttled-values.tl --speed 2
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh journal 'throttled=0x50005' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/vcgencmd-stub.sh remove
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

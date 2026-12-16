@@ -1,0 +1,44 @@
+id = "pi-watchdog-reset-arm64"
+title = "A soft lockup, a stalled CPU and a service watchdog kill, ending in a watchdog reset (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 155
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-watchdog"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "watchdog: BUG: soft lockup - CPU#2 stuck for 26s!"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-app.service: Watchdog timeout (limit 1min)!"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/watchdog.tl --speed 2
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'watchdog: BUG: soft lockup - CPU#2 stuck for 26s!' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

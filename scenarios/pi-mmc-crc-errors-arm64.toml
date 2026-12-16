@@ -1,0 +1,40 @@
+id = "pi-mmc-crc-errors-arm64"
+title = "The SD card returns CRC errors (-84) while moving data (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 160
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-sd-card-errors"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmcblk0: error -84 transferring data"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/mmc-crc-errors.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'mmcblk0: error -84 transferring data' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

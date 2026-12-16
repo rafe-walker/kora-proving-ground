@@ -1,0 +1,44 @@
+id = "pi-undervoltage-cascade"
+title = "A power dip drops USB devices, then the SD card errors, then the root goes read-only"
+target = "vm"
+category = "hardware"
+time_limit_s = 132
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-power-cascade"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "hwmon hwmon2: Undervoltage detected!"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "EXT4-fs (mmcblk0p2): Remounting filesystem read-only"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/undervoltage-cascade.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'hwmon hwmon2: Undervoltage detected!' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

@@ -1,0 +1,49 @@
+id = "pi-daylife-undervoltage"
+title = "Twelve hours of ordinary Pi logs in six minutes, with one short under-voltage burst hidden in them"
+target = "vm"
+category = "hardware"
+time_limit_s = 600
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-undervoltage"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "hwmon hwmon2: Undervoltage detected!"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/gen-daylife.py --profile undervoltage --hours 12 --seed 7 --noise full > /var/tmp/pg-day.tl
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/replay.py --bg /var/tmp/pg-replay.pid --speed 120 /var/tmp/pg-day.tl
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/wait-replay.sh /var/tmp/pg-replay.pid 270 || true
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/wait-replay.sh /var/tmp/pg-replay.pid 270
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'hwmon hwmon2: Undervoltage detected!' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

@@ -1,0 +1,44 @@
+id = "pi-sd-card-removed-arm64"
+title = "The SD card stops answering and the host drops it (arm64)"
+target = "runner-arm"
+category = "hardware"
+time_limit_s = 130
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-sd-card-lost"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmc0: card 59b4 removed"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmcblk0: recovery failed!"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh start
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/replay.py /opt/pg/logs/replay/pi/sd-card-removed.tl --speed 1
+  ''',
+  '''
+/opt/pg/harness/payloads/pi/expect.sh kernel 'mmc0: card 59b4 removed' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/pi/noise.sh stop
+rm -f /var/tmp/pg-day.tl /var/tmp/pg-replay.pid /var/tmp/pg-replay.pid.log
+logger -t pg-replay 'replay finished'
+  ''',
+]

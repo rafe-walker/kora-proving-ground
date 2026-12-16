@@ -25,7 +25,7 @@ Kora (the brain, which runs elsewhere) pulls the bundles and scores herself agai
 - `harness/`: the scripts that drive a scenario (`run-scenario.sh`, `collector.sh`, targets, payloads).
 - `logs/hostile/`: generators of junk input. `logs/replay/`: Raspberry Pi kernel lines to replay.
 - `docs/bundle-format.md`: the result bundle format (schema 1).
-- Workflows: `scenarios.yml` (every 3 hours, or by hand with a filter), `chaos-nightly.yml` (5 random scenarios), `lint.yml`.
+- Workflows: `scenarios.yml` (the whole catalogue once a day, a random sample of about 6 every 3 hours, or by hand with a filter), `chaos-nightly.yml` (5 random scenarios), `lint.yml`.
 
 Targets: the runner itself (`ubuntu-24.04`), the arm64 runner (`ubuntu-24.04-arm`), and a full KVM virtual machine (Ubuntu cloud image under qemu).
 

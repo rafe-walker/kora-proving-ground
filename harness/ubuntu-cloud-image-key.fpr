@@ -1,0 +1,4 @@
+# Pinned signing key for cloud-images.ubuntu.com SHA256SUMS.gpg:
+# "UEC Image Automatic Signing Key <cdimage@ubuntu.com>". target-vm.sh fetches
+# this key from keyserver.ubuntu.com by this fingerprint and refuses any other.
+D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81

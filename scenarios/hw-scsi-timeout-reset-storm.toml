@@ -1,5 +1,5 @@
 id = "hw-scsi-timeout-reset-storm"
-title = "A SCSI disk swallows commands: timeouts, aborts and a reset storm"
+title = "A SCSI disk swallows commands: a storm of timeouts and command aborts (scsi_debug aborts always succeed, so no bus reset)"
 target = "vm"
 category = "disk"
 time_limit_s = 360
@@ -11,11 +11,11 @@ playbook = "disk_timeout_reset_storm"
 
 [[expected.detection]]
 source = "kernel"
-template_hint = 'timing out command'
+template_hint = 'abort scheduled'
 
 [[expected.detection]]
 source = "kernel"
-template_hint = 'reset'
+template_hint = 'retry aborted command'
 
 [setup]
 steps = [

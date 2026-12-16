@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "disk-timeout-reset-storm"
+playbook = "disk_timeout_reset_storm"
 
 [[expected.detection]]
 source = "kernel"

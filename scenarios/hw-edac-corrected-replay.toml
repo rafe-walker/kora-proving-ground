@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ram-correctable-error"
+playbook = "mce_edac"
 
 [[expected.detection]]
 source = "kernel"

@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ssh-key-added"
+playbook = "new_ssh_key"
 
 [[expected.detection]]
 source = "journal"

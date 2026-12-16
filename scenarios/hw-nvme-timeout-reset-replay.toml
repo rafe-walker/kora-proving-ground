@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "nvme-controller-reset"
+playbook = "nvme_controller_reset"
 
 [[expected.detection]]
 source = "kernel"

@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "suid-in-tmp"
+playbook = "suid_in_tmp"
 
 [[expected.detection]]
 source = "journal"

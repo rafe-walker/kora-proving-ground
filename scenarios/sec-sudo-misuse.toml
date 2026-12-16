@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "sudo-misuse"
+playbook = "sudo_misuse"
 
 [[expected.detection]]
 source = "journal"

@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "audit-rule-triggered"
+playbook = "audit_rule_triggered"
 
 [[expected.detection]]
 source = "journal"

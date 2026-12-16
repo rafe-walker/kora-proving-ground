@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "battery-critical"
+playbook = "battery_critical"
 
 [[expected.detection]]
 source = "journal"

@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ram-dying"
+playbook = "ram_dying"
 
 [[expected.detection]]
 source = "kernel"

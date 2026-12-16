@@ -7,7 +7,7 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "clock-jumped-backward"
+playbook = "clock_drift"
 
 [[expected.detection]]
 source = "journal"

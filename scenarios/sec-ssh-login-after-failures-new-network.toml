@@ -8,7 +8,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ssh-login-after-failures"
+playbook = "login_new_network"
 
 [[expected.detection]]
 source = "journal"

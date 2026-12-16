@@ -8,7 +8,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "suspicious-cron"
+playbook = "suspicious_cron"
 
 [[expected.detection]]
 source = "journal"

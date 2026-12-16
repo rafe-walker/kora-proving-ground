@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ntp-unreachable"
+playbook = "ntp_unreachable"
 
 [[expected.detection]]
 source = "journal"

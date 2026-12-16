@@ -7,7 +7,7 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "firewall-rules-changed"
+playbook = "firewall_rules_changed"
 
 [[expected.detection]]
 source = "journal"

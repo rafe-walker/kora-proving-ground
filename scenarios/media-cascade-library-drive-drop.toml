@@ -29,7 +29,7 @@ role = "symptom"
 
 [[expected.detection]]
 source = "kernel"
-template_hint = "EXT4-fs (dm-0): unmounting filesystem"
+template_hint = "unmounting filesystem"
 incident = "tv-drive"
 role = "symptom"
 

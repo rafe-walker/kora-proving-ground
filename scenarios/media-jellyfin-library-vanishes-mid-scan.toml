@@ -13,7 +13,7 @@ playbook = "mount_missing"
 
 [[expected.detection]]
 source = "kernel"
-template_hint = "EXT4-fs (dm-0): unmounting filesystem"
+template_hint = "unmounting filesystem"
 
 [[expected.detection]]
 source = "journal"

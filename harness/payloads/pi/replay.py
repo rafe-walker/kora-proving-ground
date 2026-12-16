@@ -76,8 +76,33 @@ class Sink:
         self.user(6, "vcgencmd", 0, shown)
 
 
+def kmsg_unlimited():
+    """The kernel rate-limits what user space writes to /dev/kmsg. Real hardware
+    faults arrive in bursts (a register dump is 17 lines at once), so lift the
+    limit while replaying. Returns what to put back."""
+    path = "/proc/sys/kernel/printk_devkmsg"
+    try:
+        old = Path(path).read_text().strip()
+        Path(path).write_text("on\n")
+        return path, old
+    except OSError:
+        return None
+
+
 def play(events, speed):
     sink = Sink()
+    restore = kmsg_unlimited()
+    try:
+        _play(sink, events, speed)
+    finally:
+        if restore:
+            try:
+                Path(restore[0]).write_text(restore[1] + "\n")
+            except OSError:
+                pass
+
+
+def _play(sink, events, speed):
     start = time.monotonic()
     first = events[0][0] if events else 0.0
     for offset, chan, text in events:

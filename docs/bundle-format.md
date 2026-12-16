@@ -42,7 +42,7 @@ target, so they stay true even when the scenario skews the target's clock.
   "scenario_id": "oom-kill-stress-ng",
   "title": "...",
   "category": "memory",
-  "target": "runner | runner-arm | vm | media",
+  "target": "runner | runner-arm | vm | vm-debian | vm-fedora | vm-arch | container-alpine | media",
   "inject_start_utc": "2026-12-16T03:00:10.123Z",
   "inject_end_utc": "2026-12-16T03:00:50.456Z",
   "repair_end_utc": "2026-12-16T03:00:52.789Z",
@@ -70,7 +70,9 @@ target, so they stay true even when the scenario skews the target's clock.
   incident) and `role` (`cause` or `symptom`), so a cascade is scored as one
   incident with one cause.
 - `runner_image` is the hosted runner image (`ImageOS`, `ImageVersion`).
-  `target_image` describes the VM image for the `vm` target.
+  `target_image` describes the VM image for the `vm` targets (`vm-*` add
+  `distro` and `image_checksum` as `algo:hex`), or the root file system for
+  `container-*` targets (`kind: container`, `distro`, `init`, `libc`).
 - `result.status` is `ok` when the fault was injected and the run was recorded.
   Anything else (`inject_failed`, `repair_failed`, `time_limit`, `setup_failed`,
   `harness_error`, `collect_failed`) tells the scorer to be careful with the bundle.
@@ -100,8 +102,16 @@ target, so they stay true even when the scenario skews the target's clock.
   kill-switch counters); changes also go to the journal with tag `pg-apipoll`.
   Per-run API keys and WireGuard keys are replaced by `<redacted-run-secret>`.
 - **extra/**: `system.txt`, `dpkg.log` and `term.log` (apt) (new lines since the
-  start), collector stderr files, `vm-console.log` for the `vm` target, and
-  `truth-start.json`, written before the injection began.
+  start), collector stderr files, `vm-console.log` for the `vm` targets, and
+  `truth-start.json`, written before the injection began. Other plain log
+  files are kept the same way when they exist, named by their path under
+  `/var/log` with slashes as dashes: `audit-audit.log`, `dnf5.log`,
+  `pacman.log`, `messages`, `nginx-error.log`, `nginx-access.log`,
+  `postgresql-postgresql-16-main.log`, `redis-redis-server.log`,
+  `unattended-upgrades-unattended-upgrades.log` and so on. On
+  `container-alpine`, `ct-messages.log` is the container's syslog
+  (BusyBox syslogd); the same lines are also in the runner's journal
+  (`CONTAINER_NAME=pg-ct`). Detections with source `file` refer to these.
 
 ## The Tentacle hook
 

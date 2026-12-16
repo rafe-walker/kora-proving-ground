@@ -1,0 +1,68 @@
+id = "svc-redis-aof-error"
+title = "Redis: the append-only file cannot be written because its disk is full"
+target = "runner"
+category = "disk"
+time_limit_s = 240
+hold_seconds = 15
+baseline_seconds = 10
+packages = ["redis-server"]
+
+[expected]
+playbook = "redis_aof_write_error"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "MISCONF Errors writing to the AOF file: No space left on device"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "aof_last_write_status:err"
+
+# /var/lib/redis is put on a 32 MB volume, then AOF is switched on and a bulk
+# write outgrows it.
+[setup]
+steps = [
+  '''
+systemctl stop redis-server || true
+truncate -s 32M /var/tmp/pg-redis.img
+mkfs.ext4 -q -F /var/tmp/pg-redis.img
+mkdir -p /var/tmp/pg-redis-orig
+cp -a /var/lib/redis/. /var/tmp/pg-redis-orig/ 2>/dev/null || true
+mount -o loop /var/tmp/pg-redis.img /var/lib/redis
+chown redis:redis /var/lib/redis
+chmod 750 /var/lib/redis
+systemctl start redis-server
+for i in $(seq 1 20); do redis-cli ping | grep -q PONG && break; sleep 1; done
+redis-cli config set appendonly yes
+redis-cli config set auto-aof-rewrite-percentage 0
+sleep 2
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+v=$(head -c 4096 /dev/zero | tr '\0' 'a')
+for i in $(seq 1 12000); do echo "SET pg:event:$i $v"; done | redis-cli 2>&1 | grep -v '^OK$' | sort | uniq -c | systemd-cat -t pg-redis-writer || true
+sleep 3
+redis-cli set pg:probe 1 2>&1 | systemd-cat -t pg-redis-writer || true
+redis-cli info persistence 2>&1 | grep -E 'aof_last_write_status|aof_last_bgrewrite_status' | systemd-cat -t pg-redis-info || true
+df -h /var/lib/redis 2>&1 | systemd-cat -t pg-df
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+# A server whose disk is full may refuse a clean shutdown (it wants to save): drop the data first.
+redis-cli config set appendonly no || true
+redis-cli flushall || true
+redis-cli shutdown nosave || true
+timeout 30 systemctl stop redis-server || systemctl kill -s KILL redis-server || true
+systemctl stop redis-server || true
+umount -l /var/lib/redis || true
+rm -f /var/tmp/pg-redis.img
+cp -a /var/tmp/pg-redis-orig/. /var/lib/redis/ 2>/dev/null || true
+rm -rf /var/tmp/pg-redis-orig
+  ''',
+]

@@ -1,0 +1,49 @@
+id = "alp-openrc-respawn-loop"
+title = "Alpine: supervise-daemon keeps respawning a service that exits at once"
+target = "container-alpine"
+category = "service"
+time_limit_s = 180
+hold_seconds = 25
+baseline_seconds = 10
+
+[expected]
+playbook = "unit_crash_loop"
+
+[[expected.detection]]
+source = "file"
+template_hint = "supervise-daemon"
+
+[[expected.detection]]
+source = "file"
+template_hint = "pg-api: cannot read /etc/pg-api/api.conf"
+
+[inject]
+steps = [
+  '''
+cat > /usr/local/bin/pg-api <<'SH'
+#!/bin/sh
+logger -p user.err -t pg-api "pg-api: cannot read /etc/pg-api/api.conf: No such file or directory"
+exit 3
+SH
+chmod 755 /usr/local/bin/pg-api
+cat > /etc/init.d/pg-api <<'RC'
+#!/sbin/openrc-run
+description="Proving Ground API (crash loop on purpose)"
+supervisor=supervise-daemon
+command=/usr/local/bin/pg-api
+respawn_delay=2
+respawn_max=0
+RC
+chmod 755 /etc/init.d/pg-api
+rc-service pg-api start 2>&1 | logger -t pg-openrc || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rc-service pg-api stop 2>&1 | logger -t pg-openrc || true
+rc-service pg-api zap 2>/dev/null || true
+rm -f /etc/init.d/pg-api /usr/local/bin/pg-api
+  ''',
+]

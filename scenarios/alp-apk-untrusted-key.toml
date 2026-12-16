@@ -1,0 +1,33 @@
+id = "alp-apk-untrusted-key"
+title = "Alpine: apk rejects the repository index because the signing keys are gone"
+target = "container-alpine"
+category = "security"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "apk_untrusted_key"
+
+[[expected.detection]]
+source = "file"
+template_hint = "UNTRUSTED signature"
+
+[inject]
+steps = [
+  '''
+mkdir -p /var/tmp/pg-apk-keys
+mv /etc/apk/keys/* /var/tmp/pg-apk-keys/
+timeout 100 apk update 2>&1 | logger -t pg-apk || true
+timeout 100 apk add curl 2>&1 | logger -t pg-apk || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+mv /var/tmp/pg-apk-keys/* /etc/apk/keys/
+rmdir /var/tmp/pg-apk-keys
+timeout 100 apk update 2>&1 | logger -t pg-apk || true
+  ''',
+]

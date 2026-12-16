@@ -1,0 +1,53 @@
+id = "svc-nfs-stale-handle"
+title = "NFS: the server side replaces a directory and the client gets stale file handles"
+target = "runner"
+category = "network"
+time_limit_s = 180
+hold_seconds = 20
+baseline_seconds = 15
+packages = ["nfs-kernel-server", "nfs-common"]
+
+[expected]
+playbook = "nfs_stale_handle"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Stale file handle"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/loopfs.sh create nfsexp 32
+mkdir -p /mnt/pg-nfsexp/work /etc/exports.d /mnt/pg-nfs
+echo 'batch 1' > /mnt/pg-nfsexp/work/data.txt
+echo '/mnt/pg-nfsexp 127.0.0.1(rw,sync,no_subtree_check,no_root_squash)' > /etc/exports.d/pg.exports
+systemctl restart nfs-server
+exportfs -ra
+mount -t nfs -o vers=4.2,soft,timeo=30,retrans=2 127.0.0.1:/mnt/pg-nfsexp /mnt/pg-nfs
+# A worker that sits in the shared directory, as a shell or a job runner does.
+/opt/pg/harness/payloads/svc/bg.sh start worker bash -c 'cd /mnt/pg-nfs/work || exit 1; while true; do ls . >/dev/null 2>/var/tmp/pg-ls.err || systemd-cat -t pg-nfs-client -p err < /var/tmp/pg-ls.err; sleep 2; done'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# On the server: the directory is swapped for a fresh copy (a deploy or a restore).
+rm -rf /mnt/pg-nfsexp/work
+mkdir /mnt/pg-nfsexp/work
+echo 'batch 2' > /mnt/pg-nfsexp/work/data.txt
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop worker
+umount -f -l /mnt/pg-nfs || true
+rm -f /etc/exports.d/pg.exports /var/tmp/pg-ls.err
+exportfs -ra || true
+systemctl stop nfs-server
+/opt/pg/harness/payloads/loopfs.sh destroy nfsexp
+rmdir /mnt/pg-nfs 2>/dev/null || true
+  ''',
+]

@@ -1,0 +1,48 @@
+id = "fed-dnf-automatic-noise"
+title = "Fedora 45: a normal dnf-automatic check for updates (must not alert)"
+target = "vm-fedora"
+category = "service"
+time_limit_s = 600
+hold_seconds = 20
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "dnf5-automatic"
+
+[setup]
+steps = [
+  '''
+dnf -y install dnf5-plugin-automatic 2>&1 | tail -n 3 | systemd-cat -t pg-dnf || true
+mkdir -p /etc/dnf
+cat > /etc/dnf/automatic.conf <<'CONF'
+[commands]
+upgrade_type = default
+download_updates = no
+apply_updates = no
+[emitters]
+emit_via = stdio
+CONF
+systemctl list-unit-files 'dnf*automatic*' 2>&1 | systemd-cat -t pg-dnf || true
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+unit=$(systemctl list-unit-files --no-legend 'dnf*automatic*.service' | awk '{print $1}' | grep -v '@' | head -n 1)
+[[ -n $unit ]]
+systemctl start "$unit"
+systemctl status "$unit" --no-pager 2>&1 | tail -n 5 | systemd-cat -t pg-dnf || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/dnf/automatic.conf
+  ''',
+]

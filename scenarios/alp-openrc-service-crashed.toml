@@ -1,0 +1,52 @@
+id = "alp-openrc-service-crashed"
+title = "Alpine: an OpenRC service starts, then its daemon dies; OpenRC reports it crashed"
+target = "container-alpine"
+category = "service"
+time_limit_s = 180
+hold_seconds = 15
+baseline_seconds = 10
+
+[expected]
+playbook = "openrc_service_crashed"
+
+[[expected.detection]]
+source = "file"
+template_hint = "status: crashed"
+
+[[expected.detection]]
+source = "file"
+template_hint = "fatal: lost connection to queue"
+
+[inject]
+steps = [
+  '''
+cat > /usr/local/bin/pg-worker <<'SH'
+#!/bin/sh
+logger -t pg-worker "starting, queue 192.0.2.41:5672"
+sleep 4
+logger -p user.err -t pg-worker "fatal: lost connection to queue at 192.0.2.41:5672"
+exit 1
+SH
+chmod 755 /usr/local/bin/pg-worker
+cat > /etc/init.d/pg-worker <<'RC'
+#!/sbin/openrc-run
+description="Proving Ground worker (dies on purpose)"
+command=/usr/local/bin/pg-worker
+command_background=true
+pidfile=/run/pg-worker.pid
+RC
+chmod 755 /etc/init.d/pg-worker
+rc-service pg-worker start 2>&1 | logger -t pg-openrc || true
+sleep 8
+rc-service pg-worker status 2>&1 | logger -t pg-openrc || true
+rc-status 2>&1 | logger -t pg-openrc || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rc-service pg-worker zap 2>&1 | logger -t pg-openrc || true
+rm -f /etc/init.d/pg-worker /usr/local/bin/pg-worker /run/pg-worker.pid
+  ''',
+]

@@ -6,6 +6,11 @@ name: forge-scrub-redteam
 # and no network (judge); only the publish job may open issues.
 # See forge/README.md.
 on:
+  # TEMPORARY for the first live runs: workflow_dispatch needs the file on
+  # main. Removed before merge.
+  push:
+    branches: [forge-scrub-redteam]
+    paths: [".github/workflows/forge-scrub-redteam.yml"]
   schedule:
     # 09:30 UTC is 02:30 in Phoenix.
     - cron: "30 9 * * *"
@@ -50,7 +55,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models }}
-          IN_LINES: ${{ inputs.lines || '300' }}
+          IN_LINES: ${{ inputs.lines || (github.event_name == 'push' && '40') || '300' }}
         run: |
           set -euo pipefail
           if ! [[ "$IN_LINES" =~ ^[0-9]{1,4}$ ]] || (( IN_LINES < 8 || IN_LINES > 2000 )); then

@@ -1,0 +1,33 @@
+# Negative scenario: many short MQTT connections and fast state changes are normal busy operation. Playbook none.
+id = "ha-state-chatter-noise"
+title = "A burst of ordinary MQTT traffic and state changes (nothing to alert on)"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "New connection from 127.0.0.1"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh noise 40
+for i in $(seq 1 10); do /opt/pg/harness/payloads/ha/ha-api.py service input_boolean toggle '{"entity_id":"input_boolean.pg_flag"}' >/dev/null; sleep 3; done
+/opt/pg/harness/payloads/ha/stack.sh expect mosquitto 'New connection from 127.0.0.1' 30
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+docker rm -f pg-noise >/dev/null 2>&1 || true
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

@@ -1,0 +1,32 @@
+id = "ha-time-zone-invalid"
+title = "The time zone in the config is not a real one"
+target = "ha"
+category = "service"
+time_limit_s = 420
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha-time-zone-invalid"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "invalid time zone"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+cp /var/tmp/pg-ha/config/configuration.yaml /var/tmp/pg-ha/config/configuration.yaml.pgorig
+sed -i 's#time_zone: UTC#time_zone: Mars/Olympus_Mons#' /var/tmp/pg-ha/config/configuration.yaml
+docker restart pg-ha >/dev/null
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'time zone|time_zone' 180
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

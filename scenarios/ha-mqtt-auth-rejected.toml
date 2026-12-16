@@ -1,0 +1,35 @@
+id = "ha-mqtt-auth-rejected"
+title = "The broker starts requiring a login and rejects Home Assistant"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "mqtt-auth-rejected"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "not authorised"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+pw="FAKE-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+docker run --rm --user root -v /var/tmp/pg-ha/mosquitto:/mosquitto/config "$(cat /var/tmp/pg-ha/mq-image)" mosquitto_passwd -b -c /mosquitto/config/passwd pgdevice "$pw" >/dev/null 2>&1
+chmod a+r /var/tmp/pg-ha/mosquitto/passwd
+touch /var/tmp/pg-ha/mq-auth
+/opt/pg/harness/payloads/ha/stack.sh mq-run mosquitto-auth.conf
+sleep 30
+/opt/pg/harness/payloads/ha/stack.sh expect journal 'not authorised|not authorized' 60
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

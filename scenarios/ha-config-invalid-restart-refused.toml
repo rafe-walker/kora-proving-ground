@@ -1,0 +1,37 @@
+id = "ha-config-invalid-restart-refused"
+title = "A bad YAML edit fails the config check and Home Assistant refuses to restart"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha-config-invalid"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "The system cannot restart because the configuration is not valid"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Testing configuration at /config"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+cp /var/tmp/pg-ha/config/configuration.yaml /var/tmp/pg-ha/config/configuration.yaml.pgorig
+printf '\nsensor:\n  - platform: [unclosed\n    name: broken\n' >> /var/tmp/pg-ha/config/configuration.yaml
+docker exec pg-ha python3 -m homeassistant --script check_config -c /config 2>&1 | systemd-cat -t ha-check-config || true
+/opt/pg/harness/payloads/ha/ha-api.py service homeassistant restart 2>&1 | systemd-cat -t ha-restart-request || true
+/opt/pg/harness/payloads/ha/stack.sh expect journal 'configuration is not valid|Invalid config|Testing configuration' 60
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

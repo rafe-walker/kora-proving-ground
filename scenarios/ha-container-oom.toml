@@ -1,0 +1,35 @@
+id = "ha-container-oom"
+title = "The Home Assistant container is killed for using more memory than its limit"
+target = "ha"
+category = "memory"
+time_limit_s = 360
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "container-oom-killed"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "Memory cgroup out of memory: Killed process"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container oom"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh ha-recreate --memory 200m --memory-swap 200m
+sleep 45
+/opt/pg/harness/payloads/ha/stack.sh expect kernel 'Memory cgroup out of memory' 60
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

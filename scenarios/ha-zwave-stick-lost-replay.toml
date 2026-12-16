@@ -1,0 +1,35 @@
+# Replay: Home Assistant's real log format, written by the harness, because the runner has no Z-Wave stick.
+id = "ha-zwave-stick-lost-replay"
+title = "The Z-Wave stick stops answering (replayed Z-Wave JS log lines; no radio hardware here)"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "ha-zwave-controller-lost"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "for zwave_js integration not ready yet"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Failed to open the serial port"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh replay /opt/pg/logs/replay/ha/zwave-controller-lost.log 1
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'zwave_js integration not ready yet' 20
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

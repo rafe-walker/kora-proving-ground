@@ -1,0 +1,46 @@
+id = "ha-slow-startup"
+title = "Home Assistant starts slowly because integrations wait on a dead host"
+target = "ha"
+category = "service"
+time_limit_s = 420
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha-slow-startup"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "is taking over 10 seconds"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+cat > /var/tmp/pg-ha/config/packages/pg-slow.yaml <<'YAML'
+command_line:
+  - sensor:
+      name: PG Slow Probe
+      command: "sleep 14; echo 42"
+      command_timeout: 30
+      scan_interval: 600
+rest:
+  - resource: http://192.0.2.10:8080/status
+    timeout: 25
+    scan_interval: 600
+    sensor:
+      - name: PG Unreachable Status
+        value_template: "{{ value_json.state }}"
+YAML
+docker restart pg-ha >/dev/null
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'taking over' 240
+/opt/pg/harness/payloads/ha/stack.sh wait-running 240 || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

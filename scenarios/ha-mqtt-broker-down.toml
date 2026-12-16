@@ -1,0 +1,39 @@
+id = "ha-mqtt-broker-down"
+title = "The MQTT broker goes away for half a minute and comes back"
+target = "ha"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "mqtt-broker-down"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Disconnected from MQTT server"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "mosquitto version 2.0.22 terminating"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+docker stop pg-mosquitto >/dev/null
+sleep 30
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'MQTT' 30
+docker start pg-mosquitto >/dev/null
+sleep 25
+/opt/pg/harness/payloads/ha/stack.sh expect mosquitto 'New client connected' 60
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+docker start pg-mosquitto >/dev/null 2>&1 || true
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

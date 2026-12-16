@@ -1,0 +1,31 @@
+id = "ha-integration-setup-failed"
+title = "An integration cannot reach its device at startup and Home Assistant retries in the background"
+target = "ha"
+category = "service"
+time_limit_s = 360
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "ha-integration-not-ready"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "for wled integration not ready yet"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh mark
+/opt/pg/harness/payloads/ha/stack.sh wled-entry add
+/opt/pg/harness/payloads/ha/stack.sh expect ha 'for wled integration not ready yet' 120
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/ha/stack.sh wled-entry remove || true
+/opt/pg/harness/payloads/ha/stack.sh finish
+  ''',
+]

@@ -1,0 +1,10 @@
+# Home Assistant log lines when a Z-Wave controller stick is unplugged or stops answering.
+# Replayed because the Proving Ground has no radio hardware. Synthetic device path; no serials.
+# @TS@ is replaced with the current time when the line is replayed.
+@TS@ WARNING (MainThread) [homeassistant.components.zwave_js] Disconnected from server. Reconnecting.
+@TS@ ERROR (MainThread) [zwave_js_server.client] Client listen failed: Server disconnected unexpectedly
+@TS@ INFO (MainThread) [homeassistant.components.zwave_js] Disconnected from Zwave JS Server
+@TS@ ERROR (MainThread) [homeassistant.components.zwave_js] Failed to connect: Cannot connect to host 127.0.0.1:3000 ssl:default [Connect call failed ('127.0.0.1', 3000)]
+@TS@ WARNING (MainThread) [homeassistant.config_entries] Config entry 'Z-Wave JS' for zwave_js integration not ready yet: Failed to connect: Cannot connect to host 127.0.0.1:3000 ssl:default [Connect call failed ('127.0.0.1', 3000)]; Retrying in background
+@TS@ ERROR (MainThread) [zwave_js_server] Z-Wave JS: Failed to open the serial port: Error: No such file or directory, cannot open /dev/serial/by-id/usb-EXAMPLE_ZWave_Controller_FAKE0002-if00-port0
+@TS@ WARNING (MainThread) [homeassistant.config_entries] Config entry 'Z-Wave JS' for zwave_js integration not ready yet: Failed to connect: Cannot connect to host 127.0.0.1:3000 ssl:default [Connect call failed ('127.0.0.1', 3000)]; Retrying in background

@@ -25,8 +25,9 @@ PG_HA=/var/tmp/pg-ha
 CONF=$PG_HA/config
 MQ=$PG_HA/mosquitto
 DBMNT=/mnt/pg-hadb
-HA_IMAGE=${PG_HA_IMAGE:-ghcr.io/home-assistant/home-assistant:2026.11.3}
+HA_IMAGE=${PG_HA_IMAGE:-ghcr.io/home-assistant/home-assistant:2026.11.3@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847}
 MQ_TAG=2.0.22
+MQ_DIGEST=sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279 # same on ECR and Docker Hub
 OUT=${PG_REMOTE_OUT:-/var/tmp/pg-bundle}
 
 say() { printf '[ha-stack %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
@@ -34,7 +35,7 @@ api() { python3 "$here/ha-api.py" "$@"; }
 
 pull_mosquitto() {
   local ref
-  for ref in "public.ecr.aws/docker/library/eclipse-mosquitto:$MQ_TAG" "eclipse-mosquitto:$MQ_TAG"; do
+  for ref in "public.ecr.aws/docker/library/eclipse-mosquitto:$MQ_TAG@$MQ_DIGEST" "eclipse-mosquitto:$MQ_TAG@$MQ_DIGEST"; do
     if docker pull -q "$ref" >/dev/null 2>&1; then
       echo "$ref" >"$PG_HA/mq-image"
       return 0
@@ -343,7 +344,19 @@ finish() {
   cp -a "$CONF"/home-assistant.log* "$OUT/extra/ha/" 2>/dev/null
   docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}' >"$OUT/extra/ha/docker-ps.txt" 2>&1
   ls -la "$DBMNT" >"$OUT/extra/ha/db-dir.txt" 2>&1
+  teardown
   return 0
+}
+
+# Take the stack down: containers, the loop volume, the firewall rule.
+teardown() {
+  docker rm -f pg-ha pg-mosquitto pg-chatter pg-noise pg-ha-replay >/dev/null 2>&1
+  iptables -D OUTPUT -d 192.0.2.0/24 -j DROP 2>/dev/null
+  if mountpoint -q "$DBMNT"; then
+    umount "$DBMNT" 2>/dev/null || umount -l "$DBMNT" 2>/dev/null
+  fi
+  losetup -j "$PG_HA/db.img" 2>/dev/null | cut -d: -f1 | while read -r dev; do losetup -d "$dev" 2>/dev/null; done
+  rmdir "$DBMNT" 2>/dev/null
 }
 
 cmd=${1:?usage: stack.sh setup|mark|expect|ha-start|ha-stop|ha-recreate|wait-running|mq-run|replay|finish}

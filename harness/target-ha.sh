@@ -16,5 +16,5 @@ t_up() {
 }
 
 t_info() {
-  printf '{"kind":"ha","arch":"%s","ha_image":"ghcr.io/home-assistant/home-assistant:2026.11.3","mosquitto_image":"eclipse-mosquitto:2.0.22"}' "$(uname -m)"
+  printf '{"kind":"ha","arch":"%s","ha_image":"ghcr.io/home-assistant/home-assistant:2026.11.3@sha256:24e541dd","mosquitto_image":"eclipse-mosquitto:2.0.22@sha256:81a6193a"}' "$(uname -m)"
 }

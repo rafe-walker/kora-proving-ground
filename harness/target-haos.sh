@@ -11,6 +11,12 @@
 # shellcheck source=target-vm.sh
 source "$PG_HARNESS/target-vm.sh" # for vm_enable_kvm and the work directory
 PG_HAOS_VERSION=${PG_HAOS_VERSION:-18.4}
+# SHA-256 of haos_ova-<version>.qcow2.xz, from the release asset digest
+# (gh api repos/home-assistant/operating-system/releases/tags/<version>).
+# A different PG_HAOS_VERSION needs its own PG_HAOS_SHA256.
+if [[ $PG_HAOS_VERSION == 18.4 ]]; then
+  PG_HAOS_SHA256=${PG_HAOS_SHA256:-756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d}
+fi
 PG_HAOS_PORT=${PG_HAOS_PORT:-2223}
 # HAOS has a read-only root; /mnt/data is the writable data partition.
 export PG_REMOTE_HOME=/mnt/data/pg
@@ -34,6 +40,8 @@ t_up() {
   local name=haos_ova-$PG_HAOS_VERSION.qcow2
   log "downloading $name.xz"
   curl -fsSL --retry 5 --retry-delay 3 -o "$name.xz" "$base/$name.xz"
+  [[ -n ${PG_HAOS_SHA256:-} ]] || die "PG_HAOS_VERSION=$PG_HAOS_VERSION needs a matching PG_HAOS_SHA256"
+  echo "$PG_HAOS_SHA256  $name.xz" | sha256sum -c - >&2 || die "the HAOS image checksum does not match"
   xz -d -f "$name.xz"
   mv "$name" haos.qcow2
 
@@ -65,6 +73,8 @@ t_up() {
       die "Home Assistant OS never accepted ssh on port 22222"
     }
   done
+  # Not pinned: once the OS is up, its Supervisor pulls its own containers
+  # (Supervisor, Core, DNS, CLI and more) from the internet at their latest versions.
   log "the OS is up; waiting for the Supervisor to install and start Home Assistant Core"
   # Core first runs as a "landing page" image; the real one comes once the Supervisor has pulled it.
   for i in $(seq 1 200); do

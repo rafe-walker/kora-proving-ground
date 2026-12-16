@@ -81,8 +81,17 @@ def kmsg_unlimited():
     faults arrive in bursts (a register dump is 17 lines at once), so lift the
     limit while replaying. Returns what to put back."""
     path = "/proc/sys/kernel/printk_devkmsg"
+    saved = STATE / "printk_devkmsg.orig"
     try:
-        old = Path(path).read_text().strip()
+        # Overlapping runs: only the first one records the original value, and
+        # the last one out puts it back.
+        STATE.mkdir(parents=True, exist_ok=True)
+        users = STATE / "devkmsg.users"
+        n = int(users.read_text()) if users.exists() else 0
+        if n == 0 or not saved.exists():
+            saved.write_text(Path(path).read_text().strip())
+        users.write_text(str(n + 1))
+        old = saved.read_text().strip()
         Path(path).write_text("on\n")
         return path, old
     except OSError:
@@ -97,8 +106,13 @@ def play(events, speed):
     finally:
         if restore:
             try:
-                Path(restore[0]).write_text(restore[1] + "\n")
-            except OSError:
+                users = STATE / "devkmsg.users"
+                n = max(0, int(users.read_text()) - 1)
+                users.write_text(str(n))
+                if n == 0:
+                    Path(restore[0]).write_text(restore[1] + "\n")
+                    (STATE / "printk_devkmsg.orig").unlink(missing_ok=True)
+            except (OSError, ValueError):
                 pass
 
 

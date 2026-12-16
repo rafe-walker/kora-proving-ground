@@ -1,0 +1,36 @@
+id = "fed-kmod-modules-load-fail"
+title = "Fedora 45: a module listed in modules-load.d is not installed"
+target = "vm-fedora"
+category = "hardware"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "kmod_load_failed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Failed to find module 'pg_missing_driver'"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Module pg_missing_driver not found"
+
+[inject]
+steps = [
+  '''
+printf '# Proving Ground: a driver that is not installed\npg_missing_driver\n' > /etc/modules-load.d/pg-missing.conf
+systemctl restart systemd-modules-load.service 2>&1 | systemd-cat -t pg-systemctl || true
+modprobe pg_missing_driver 2>&1 | systemd-cat -t pg-modprobe || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/modules-load.d/pg-missing.conf
+systemctl restart systemd-modules-load.service || true
+systemctl reset-failed systemd-modules-load.service || true
+  ''',
+]

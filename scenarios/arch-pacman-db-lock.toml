@@ -1,0 +1,38 @@
+id = "arch-pacman-db-lock"
+title = "Arch: a stale pacman lock file blocks every package operation"
+target = "vm-arch"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "pacman_db_locked"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "unable to lock database"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "could not lock database: File exists"
+
+[inject]
+steps = [
+  '''
+# What a pacman killed mid-transaction leaves behind.
+touch /var/lib/pacman/db.lck
+pacman -Sy --noconfirm 2>&1 | systemd-cat -t pg-pacman || true
+pacman -S --noconfirm --needed tree 2>&1 | systemd-cat -t pg-pacman || true
+pacman -R --noconfirm nano 2>&1 | systemd-cat -t pg-pacman || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+# Check no pacman is really running before removing the lock.
+if ! pgrep -x pacman >/dev/null; then rm -f /var/lib/pacman/db.lck; fi
+pacman -Q pacman 2>&1 | systemd-cat -t pg-pacman
+  ''',
+]

@@ -1,0 +1,49 @@
+id = "fed-reboot-required"
+title = "Fedora 45: a kernel update is installed and a reboot is now pending"
+target = "vm-fedora"
+category = "service"
+time_limit_s = 900
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "reboot_required"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Reboot is required"
+
+[[expected.detection]]
+source = "file"
+template_hint = "kernel-core"
+
+[setup]
+steps = [
+  '''
+dnf -y install dnf5-plugins 2>&1 | tail -n 3 | systemd-cat -t pg-dnf || true
+dnf needs-restarting -r 2>&1 | systemd-cat -t pg-needs-restarting || true
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# Only the kernel packages this image has (the cloud image carries kernel-core, not kernel).
+mapfile -t kpkgs < <(rpm -qa --qf '%{NAME}\n' 'kernel*' | grep -E '^kernel(-core|-modules|-modules-core)?$' | sort -u)
+dnf -y upgrade "${kpkgs[@]}" 2>&1 | tail -n 30 | systemd-cat -t pg-dnf-upgrade || true
+rpm -q kernel-core 2>&1 | systemd-cat -t pg-dnf-upgrade
+dnf needs-restarting -r 2>&1 | systemd-cat -t pg-needs-restarting || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+# Take the new kernel out again; the running one stays.
+run=$(uname -r)
+mapfile -t old < <(rpm -qa 'kernel*' --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | grep -v -- "$run" | grep -E '^kernel(-core|-modules|-modules-core)?-[0-9]' || true)
+if [[ ${#old[@]} -gt 0 ]]; then
+  dnf -y remove "${old[@]}" 2>&1 | tail -n 5 | systemd-cat -t pg-dnf || true
+fi
+  ''',
+]

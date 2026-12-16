@@ -1,0 +1,35 @@
+id = "svc-journald-disk-limit"
+title = "journald: the journal hits its disk limit and old entries are thrown away"
+target = "runner"
+category = "disk"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "journald_space_limit"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "max 16.0M"
+
+[inject]
+steps = [
+  '''
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=16M\nSystemMaxFileSize=2M\nRuntimeMaxUse=16M\nRuntimeMaxFileSize=2M\n' > /etc/systemd/journald.conf.d/pg-limit.conf
+systemctl restart systemd-journald
+journalctl --disk-usage 2>&1 | systemd-cat -t pg-journal-usage
+# A chatty service fills what is left.
+for i in $(seq 1 15000); do echo "pg-chatty: handled request $i path=/api/v1/items/$i in 3 ms"; done | systemd-cat -t pg-chatty
+journalctl --disk-usage 2>&1 | systemd-cat -t pg-journal-usage
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/systemd/journald.conf.d/pg-limit.conf
+systemctl restart systemd-journald
+  ''',
+]

@@ -1,0 +1,62 @@
+id = "svc-nginx-tls-expired"
+title = "nginx: an expired TLS certificate is served and clients refuse it"
+target = "runner"
+category = "security"
+time_limit_s = 180
+hold_seconds = 15
+baseline_seconds = 15
+packages = ["nginx"]
+
+[expected]
+playbook = "tls_cert_expired"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "certificate has expired"
+
+[setup]
+steps = [
+  '''
+t=/opt/pg/harness/payloads/svc/tls.sh
+$t ca
+$t leaf good 60
+# Valid for January 2026 only: long expired by now.
+$t leaf-dated old 20260101000000Z 20260201000000Z
+cp /etc/nginx/pg-tls/good.crt /etc/nginx/pg-tls/site.crt
+cp /etc/nginx/pg-tls/good.key /etc/nginx/pg-tls/site.key
+cat > /etc/nginx/conf.d/pg-tls.conf <<'CONF'
+server {
+    listen 127.0.0.1:8443 ssl;
+    server_name pg-site.example.test;
+    ssl_certificate /etc/nginx/pg-tls/site.crt;
+    ssl_certificate_key /etc/nginx/pg-tls/site.key;
+    location / { return 200 "tls ok\n"; }
+}
+CONF
+systemctl start nginx
+systemctl reload nginx
+# A client that checks certificates, as a health check or an app would.
+/opt/pg/harness/payloads/svc/bg.sh start client bash -c 'while true; do curl -sS -o /dev/null -m 5 --cacert /etc/nginx/pg-tls/ca.crt --resolve pg-site.example.test:8443:127.0.0.1 https://pg-site.example.test:8443/ 2>&1 | systemd-cat -t pg-tls-client; sleep 3; done'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+cp /etc/nginx/pg-tls/old.crt /etc/nginx/pg-tls/site.crt
+cp /etc/nginx/pg-tls/old.key /etc/nginx/pg-tls/site.key
+systemctl reload nginx
+sleep 2
+echo | timeout 10 openssl s_client -connect 127.0.0.1:8443 -servername pg-site.example.test -CAfile /etc/nginx/pg-tls/ca.crt 2>&1 | grep -E 'Verify return code|notAfter' | systemd-cat -t pg-tls-check || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop client
+rm -f /etc/nginx/conf.d/pg-tls.conf
+/opt/pg/harness/payloads/svc/tls.sh destroy
+systemctl stop nginx
+  ''',
+]

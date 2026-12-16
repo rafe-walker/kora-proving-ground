@@ -1,0 +1,49 @@
+id = "svc-logrotate-error"
+title = "logrotate: a postrotate script fails and the logrotate run fails with it"
+target = "runner"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+packages = ["logrotate"]
+
+[expected]
+playbook = "logrotate_failed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "error running non-shared postrotate script"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "logrotate.service: Main process exited, code=exited, status=1/FAILURE"
+
+[inject]
+steps = [
+  '''
+mkdir -p /var/log/pg-app
+seq 1 5000 | sed 's/^/pg-app request /' > /var/log/pg-app/app.log
+cat > /etc/logrotate.d/pg-app <<'CONF'
+/var/log/pg-app/*.log {
+    size 1k
+    rotate 3
+    compress
+    missingok
+    postrotate
+        # Tell the app to reopen its log; the app was renamed and this unit no longer exists.
+        systemctl kill -s HUP pg-app.service
+    endscript
+}
+CONF
+systemctl start logrotate.service 2>&1 | systemd-cat -t pg-systemctl || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/logrotate.d/pg-app
+rm -rf /var/log/pg-app
+systemctl reset-failed logrotate.service || true
+  ''',
+]

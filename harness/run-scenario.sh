@@ -29,6 +29,8 @@ export PG_PACKAGES
 case $target in
 runner | runner-arm) source "$PG_HARNESS/target-runner.sh" ;;
 vm) source "$PG_HARNESS/target-vm.sh" ;;
+vm-*) source "$PG_HARNESS/target-vm-distro.sh" ;;
+container-*) source "$PG_HARNESS/target-container.sh" ;;
 *) die "unknown target $target" ;;
 esac
 
@@ -46,6 +48,18 @@ fail() { # status message
   PG_STATUS=$1
   PG_ERROR=$2
   log "problem: $1: $2"
+}
+
+# A target may run the collector its own way (t_collect); the default runs it on the target.
+# shellcheck disable=SC2317,SC2329  # called from finish() too, which only runs from the EXIT trap
+collector() { # start|stop
+  if declare -F t_collect >/dev/null; then
+    t_collect "$1"
+  elif [[ $1 == start ]]; then
+    t_run "PG_TENTACLE_BIN='${PG_TENTACLE_BIN}' $PG_REMOTE_HOME/harness/collector.sh start $PG_REMOTE_OUT"
+  else
+    t_run "$PG_REMOTE_HOME/harness/collector.sh stop $PG_REMOTE_OUT"
+  fi
 }
 
 # shellcheck disable=SC2317,SC2329  # called from finish(), which only runs from the EXIT trap
@@ -68,7 +82,7 @@ finish() {
   if [[ $rc -ne 0 && $PG_STATUS == ok ]]; then fail harness_error "harness exited with status $rc"; fi
   do_repair
   if [[ $collecting -eq 1 ]]; then
-    t_run "$PG_REMOTE_HOME/harness/collector.sh stop $PG_REMOTE_OUT"
+    collector stop
     # Fail closed: fetch into a staging dir outside the bundle, scrub it, and only
     # then move it in. If the scrub fails or the job dies first, nothing unscrubbed
     # is ever in $bundle (which the workflow uploads even after a failure).
@@ -110,7 +124,7 @@ run_steps "$id" setup || {
 # The time limit covers the scenario itself (baseline, inject steps and hold), not the boot.
 deadline=$(($(date +%s) + time_limit))
 
-t_run "PG_TENTACLE_BIN='${PG_TENTACLE_BIN}' $PG_REMOTE_HOME/harness/collector.sh start $PG_REMOTE_OUT"
+collector start
 collecting=1
 log "baseline for ${baseline}s"
 sleep "$baseline"

@@ -1,0 +1,48 @@
+id = "svc-postgres-checkpoint-noise"
+title = "PostgreSQL: normal write load and a checkpoint (must not alert)"
+target = "runner"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+packages = ["postgresql"]
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "file"
+template_hint = "checkpoint complete:"
+
+[setup]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+$p start
+$p psql -q -c 'ALTER SYSTEM SET log_checkpoints = on'
+$p psql -q -c 'SELECT pg_reload_conf()'
+runuser -u postgres -- createdb pg_bench
+bench=$(find /usr/lib/postgresql -path '*/bin/pgbench' | sort -V | tail -n 1)
+runuser -u postgres -- "$bench" -q -i -s 5 pg_bench >/dev/null 2>&1
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+bench=$(find /usr/lib/postgresql -path '*/bin/pgbench' | sort -V | tail -n 1)
+runuser -u postgres -- "$bench" -c 4 -j 2 -T 30 pg_bench 2>&1 | tail -n 5 | systemd-cat -t pg-bench || true
+$p psql -q -c 'CHECKPOINT'
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+runuser -u postgres -- dropdb --if-exists pg_bench || true
+$p psql -q -c 'ALTER SYSTEM RESET log_checkpoints' || true
+$p stop
+  ''',
+]

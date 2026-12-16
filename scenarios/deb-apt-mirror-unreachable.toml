@@ -1,0 +1,35 @@
+id = "deb-apt-mirror-unreachable"
+title = "Debian 13: apt update fails because a configured mirror is unreachable"
+target = "vm-debian"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "apt_repo_unreachable"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Failed to fetch http://192.0.2.10/debian"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Some index files failed to download"
+
+[inject]
+steps = [
+  '''
+# A mirror on a documentation address: nothing answers there.
+echo 'deb http://192.0.2.10/debian trixie main' > /etc/apt/sources.list.d/pg-mirror.list
+apt-get update -o Acquire::http::Timeout=10 -o Acquire::Retries=0 2>&1 | systemd-cat -t pg-apt-update || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/apt/sources.list.d/pg-mirror.list
+apt-get update -qq 2>&1 | systemd-cat -t pg-apt-update || true
+  ''',
+]

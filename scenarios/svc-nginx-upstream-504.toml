@@ -1,0 +1,72 @@
+id = "svc-nginx-upstream-504"
+title = "nginx: the upstream app hangs and requests end in 504 Gateway Timeout"
+target = "runner"
+category = "service"
+time_limit_s = 180
+hold_seconds = 25
+baseline_seconds = 15
+packages = ["nginx"]
+
+[expected]
+playbook = "upstream_timeout"
+
+[[expected.detection]]
+source = "file"
+template_hint = "upstream timed out (110: Connection timed out) while reading response header from upstream"
+
+[[expected.detection]]
+source = "file"
+template_hint = "HTTP/1.1\" 504"
+
+[setup]
+steps = [
+  '''
+mkdir -p /var/tmp/pg-app && echo 'app ok' > /var/tmp/pg-app/index.html
+/opt/pg/harness/payloads/svc/bg.sh start app python3 -m http.server 8082 --bind 127.0.0.1 --directory /var/tmp/pg-app
+cat > /etc/nginx/conf.d/pg-proxy.conf <<'CONF'
+server {
+    listen 127.0.0.1:8080;
+    location / {
+        proxy_pass http://127.0.0.1:8082;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 3s;
+    }
+}
+CONF
+systemctl start nginx
+systemctl reload nginx
+for i in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+/opt/pg/harness/payloads/svc/bg.sh start traffic bash -c 'while true; do curl -s -o /dev/null -m 8 http://127.0.0.1:8080/; sleep 1; done'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# The app is replaced by one that accepts connections and never answers (a hung worker pool).
+/opt/pg/harness/payloads/svc/bg.sh stop app
+sleep 1
+/opt/pg/harness/payloads/svc/bg.sh start app python3 -c '
+import socket, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 8082))
+s.listen(128)
+held = []
+while True:
+    conn, _ = s.accept()
+    held.append(conn)
+'
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop traffic
+/opt/pg/harness/payloads/svc/bg.sh stop app
+rm -f /etc/nginx/conf.d/pg-proxy.conf
+rm -rf /var/tmp/pg-app
+systemctl stop nginx
+  ''',
+]

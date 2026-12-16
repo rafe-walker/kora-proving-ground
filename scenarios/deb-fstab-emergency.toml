@@ -1,0 +1,78 @@
+id = "deb-fstab-emergency"
+title = "Debian 13: a broken fstab entry drops the boot into emergency mode; fixed with nofail"
+target = "vm-debian"
+category = "disk"
+time_limit_s = 600
+hold_seconds = 20
+baseline_seconds = 10
+
+[expected]
+playbook = "fstab_emergency_mode"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Timed out waiting for device"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Dependency failed for local-fs.target"
+
+[[expected.detection]]
+source = "file"
+template_hint = "You are in emergency mode"
+
+# The VM reboots with a bad /etc/fstab line (a disk that is not there), times
+# out waiting for it and stops in emergency mode, with ssh down. The harness
+# types the fix at the serial console, as a person would: add nofail, carry on
+# booting. The console is kept as extra/vm-console.log, and the journal of the
+# broken boot is appended to journal.jsonl once ssh is back.
+[setup]
+steps = [
+  '''
+# Root is locked on cloud images; let the emergency shell open anyway.
+for u in emergency rescue; do
+  mkdir -p "/etc/systemd/system/$u.service.d"
+  printf '[Service]\nEnvironment=SYSTEMD_SULOGIN_FORCE=1\n' > "/etc/systemd/system/$u.service.d/pg.conf"
+done
+systemctl daemon-reload
+cp /etc/fstab /var/tmp/pg-fstab.orig
+mkdir -p /mnt/pg-data
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+echo 'UUID=0badc0de-0000-4000-8000-00000000fa11 /mnt/pg-data ext4 defaults,x-systemd.device-timeout=20s 0 2' >> /etc/fstab
+systemd-run --on-active=3 --unit pg-reboot systemctl reboot
+  ''',
+  '''
+#host
+vm_wait_console 'emergency mode' 280
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+#host
+vm_serial_send ''
+vm_serial_send 'echo PG-SHELL-$((40+2))'
+vm_wait_console 'PG-SHELL-42' 60
+vm_serial_send 'mount -o remount,rw /'
+vm_serial_send "sed -i 's/defaults,x-systemd.device-timeout=20s/defaults,nofail,x-systemd.device-timeout=20s/' /etc/fstab"
+vm_serial_send 'systemctl daemon-reload'
+vm_serial_send 'systemctl --no-block default'
+vm_serial_send 'exit'
+vm_wait_ssh 280
+  ''',
+  '''
+# The collectors died with the reboot: keep this boot's journal and kernel log.
+rm -f /var/tmp/pg-bundle/.collector/*.pid
+journalctl -b 0 -o json --no-pager >> /var/tmp/pg-bundle/journal.jsonl
+dmesg --time-format iso >> /var/tmp/pg-bundle/kmsg.txt
+cp /var/tmp/pg-fstab.orig /etc/fstab
+rm -rf /etc/systemd/system/emergency.service.d/pg.conf /etc/systemd/system/rescue.service.d/pg.conf
+systemctl daemon-reload
+  ''',
+]

@@ -1,0 +1,43 @@
+id = "fed-dnf-mirror-unreachable"
+title = "Fedora 45: dnf cannot load metadata from an unreachable repository"
+target = "vm-fedora"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "dnf_repo_unreachable"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "192.0.2.20"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Failed to download metadata"
+
+[inject]
+steps = [
+  '''
+cat > /etc/yum.repos.d/pg-mirror.repo <<'REPO'
+[pg-mirror]
+name=Proving Ground mirror (unreachable on purpose)
+baseurl=http://192.0.2.20/fedora/$releasever/$basearch/
+enabled=1
+gpgcheck=0
+timeout=10
+retries=1
+skip_if_unavailable=0
+REPO
+dnf -y makecache --repo pg-mirror 2>&1 | systemd-cat -t pg-dnf || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/yum.repos.d/pg-mirror.repo
+dnf clean all 2>&1 | systemd-cat -t pg-dnf || true
+  ''',
+]

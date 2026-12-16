@@ -1,0 +1,32 @@
+# The subtitle site Bazarr uses answers 503 (its name points at a local
+# stand-in on the runner): Bazarr throttles the provider.
+id = "media-bazarr-provider-failing"
+title = "Media stack: a Bazarr subtitle provider is failing"
+target = "media"
+category = "network"
+time_limit_s = 360
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "subtitle_provider_failing"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Throttling subtitlecat"
+
+[inject]
+steps = [
+  '''
+echo down > /var/tmp/pg-media/state/fakenet/subs.mode
+logger -t pg-media "subtitle site now answers 503"
+python3 /opt/pg/harness/payloads/media/mapi.py bazarr search
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+echo ok > /var/tmp/pg-media/state/fakenet/subs.mode
+  ''',
+]

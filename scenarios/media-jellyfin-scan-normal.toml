@@ -1,0 +1,32 @@
+# Noise: a new episode lands in the library and Jellyfin scans it in. Normal.
+id = "media-jellyfin-scan-normal"
+title = "Media stack: a normal Jellyfin library scan (noise, no alert)"
+target = "media"
+category = "service"
+time_limit_s = 300
+hold_seconds = 10
+baseline_seconds = 15
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Color Bar Chronicles - S01E05"
+
+[inject]
+steps = [
+  '''
+d="/mnt/pg-media/tv/Color Bar Chronicles/Season 01"
+cp -a "$d/Color Bar Chronicles - S01E04 - Pattern 4.mkv" "$d/Color Bar Chronicles - S01E05 - Pattern 5.mkv"
+logger -t pg-media "new episode copied in: Color Bar Chronicles - S01E05"
+python3 /opt/pg/harness/payloads/media/mapi.py jf scan --wait 180
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-media 'library scan finished'
+  ''',
+]

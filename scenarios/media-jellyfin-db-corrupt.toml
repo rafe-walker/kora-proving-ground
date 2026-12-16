@@ -1,0 +1,58 @@
+# Jellyfin's database file is damaged while it is stopped (a copy is put aside
+# first), then Jellyfin starts on it.
+id = "media-jellyfin-db-corrupt"
+title = "Media stack: Jellyfin starts on a corrupt SQLite database"
+target = "media"
+category = "service"
+time_limit_s = 420
+hold_seconds = 30
+baseline_seconds = 15
+
+[expected]
+playbook = "app_database_corrupt"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "database disk image is malformed"
+
+[inject]
+steps = [
+  '''
+S=/opt/pg/harness/payloads/media/stack.sh
+db=$(find /var/tmp/pg-media/config/jellyfin/config -name jellyfin.db | head -n1)
+[[ -n $db ]]
+$S stop pg-jellyfin
+mkdir -p /var/tmp/pg-media/aside/jfdb
+cp -a "$(dirname "$db")"/jellyfin.db* /var/tmp/pg-media/aside/jfdb/
+# Scramble pages 2 to 60; page 1 (the header) stays, so SQLite opens the file.
+# Read the page size without writing anything (no journal files owned by root).
+pagesize=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect("file:" + sys.argv[1] + "?mode=ro&immutable=1", uri=True).execute("pragma page_size").fetchone()[0])' "$db")
+python3 - "$db" "$pagesize" <<'PY'
+import os, sys
+path, ps = sys.argv[1], int(sys.argv[2])
+size = os.path.getsize(path)
+with open(path, "r+b") as fh:
+    for page in range(1, min(60, size // ps)):
+        fh.seek(page * ps)
+        fh.write(os.urandom(ps))
+PY
+logger -t pg-media "jellyfin database damaged: $db"
+$S start pg-jellyfin
+sleep 45
+python3 /opt/pg/harness/payloads/media/mapi.py jf login || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+S=/opt/pg/harness/payloads/media/stack.sh
+db=$(find /var/tmp/pg-media/config/jellyfin/config -name jellyfin.db | head -n1)
+$S stop pg-jellyfin
+rm -f "$(dirname "$db")"/jellyfin.db*
+cp -a /var/tmp/pg-media/aside/jfdb/. "$(dirname "$db")/"
+chown -R 1000:1000 "$(dirname "$db")"
+$S start pg-jellyfin
+python3 /opt/pg/harness/payloads/media/mapi.py jf wait-up 180
+  ''',
+]

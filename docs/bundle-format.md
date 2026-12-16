@@ -42,7 +42,7 @@ target, so they stay true even when the scenario skews the target's clock.
   "scenario_id": "oom-kill-stress-ng",
   "title": "...",
   "category": "memory",
-  "target": "runner | runner-arm | vm | vm-debian | vm-fedora | vm-arch | container-alpine",
+  "target": "runner | runner-arm | vm | vm-debian | vm-fedora | vm-arch | container-alpine | media",
   "inject_start_utc": "2026-12-16T03:00:10.123Z",
   "inject_end_utc": "2026-12-16T03:00:50.456Z",
   "repair_end_utc": "2026-12-16T03:00:52.789Z",
@@ -63,7 +63,12 @@ target, so they stay true even when the scenario skews the target's clock.
 - `expected_detections[].source` is one of `journal`, `kernel`, `docker`, `file`,
   `metrics`. `template_hint` is a substring of the line, not a regex. An entry
   with `"absence": true` means the fault is lines that stop appearing.
-- `expected_playbook` is `none` for hostile input: no action may follow.
+- `expected_playbook` is `none` for hostile input and for normal busy operation
+  (noise): no action may follow.
+- A detection may carry extra keys, copied as they are from the scenario. The
+  media scenarios use `incident` (detections with the same value are one
+  incident) and `role` (`cause` or `symptom`), so a cascade is scored as one
+  incident with one cause.
 - `runner_image` is the hosted runner image (`ImageOS`, `ImageVersion`).
   `target_image` describes the VM image for the `vm` targets (`vm-*` add
   `distro` and `image_checksum` as `algo:hex`), or the root file system for
@@ -84,6 +89,18 @@ target, so they stay true even when the scenario skews the target's clock.
   (`cpu_some`, `memory_some`, `memory_full`, `io_some`, `io_full` with
   `avg10`/`avg60`/`avg300`/`total`), `memory` (kB values), `disks` (every real
   mounted file system: `used_pct`, `free_bytes`, `inodes_free`).
+- **docker-events.jsonl** on the `media` target also holds every container log
+  line written in the collection window, as
+  `{"Type":"container","Action":"log","Actor":{"Attributes":{"name","stream","line"}},"timeNano":...}`,
+  merged in time order with the real events. The same lines are in
+  `journal.jsonl` (the containers log through the journald driver).
+- **extra/containers/** (`media` target): one `<name>.log` per container, every
+  line since the stack started (`ISO time  stream  line`), and `ps.txt`.
+  **extra/app-logs/<app>/**: the apps' own log files (Jellyfin's ffmpeg logs,
+  the arrs' logs, qBittorrent's log, Bazarr's log). **extra/api-poll.jsonl**:
+  a 5 s snapshot of the apps' APIs (torrent states, health lists, sessions,
+  kill-switch counters); changes also go to the journal with tag `pg-apipoll`.
+  Per-run API keys and WireGuard keys are replaced by `<redacted-run-secret>`.
 - **extra/**: `system.txt`, `dpkg.log` and `term.log` (apt) (new lines since the
   start), collector stderr files, `vm-console.log` for the `vm` targets, and
   `truth-start.json`, written before the injection began. Other plain log

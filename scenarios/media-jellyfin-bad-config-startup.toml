@@ -1,0 +1,42 @@
+# Jellyfin's logging config is broken (a bad hand edit) and Jellyfin is
+# restarted: it fails at startup and Docker restarts it again and again.
+id = "media-jellyfin-bad-config-startup"
+title = "Media stack: Jellyfin fails to start on a broken config file"
+target = "media"
+category = "service"
+time_limit_s = 360
+hold_seconds = 45
+baseline_seconds = 15
+
+[expected]
+playbook = "container_crash_loop"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container die, name=pg-jellyfin"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Failed to load configuration from file"
+
+[inject]
+steps = [
+  '''
+f=/var/tmp/pg-media/config/jellyfin/config/config/logging.default.json
+[[ -f $f ]]
+cp -a "$f" /var/tmp/pg-media/aside/logging.default.json
+printf '{\n  "Serilog": {\n    "MinimumLevel": "Information",\n    "WriteTo": [ { "Name": \n' > "$f"
+chown 1000:1000 "$f"
+logger -t pg-media "jellyfin logging.default.json edited"
+docker restart pg-jellyfin
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+cp -a /var/tmp/pg-media/aside/logging.default.json /var/tmp/pg-media/config/jellyfin/config/config/logging.default.json
+docker restart pg-jellyfin
+python3 /opt/pg/harness/payloads/media/mapi.py jf wait-up 180
+  ''',
+]

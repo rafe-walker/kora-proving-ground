@@ -1,0 +1,42 @@
+# The movies drive turns slow (dm-delay adds 400 ms to every I/O, as a dying
+# USB disk does) while someone watches a high-bitrate film: the transcode falls
+# behind real time and I/O pressure rises.
+id = "media-jellyfin-slow-io-playback"
+title = "Media stack: slow disk I/O under a Jellyfin playback"
+target = "media"
+category = "disk"
+time_limit_s = 360
+hold_seconds = 10
+baseline_seconds = 20
+
+[expected]
+playbook = "stream_stutter_io_pressure"
+
+[[expected.detection]]
+source = "metrics"
+template_hint = "psi io_some avg10 rises above 20"
+
+[setup]
+steps = [
+  '''
+modprobe dm_delay 2>/dev/null || apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null
+modprobe dm_delay
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive movies delay 400 2>&1 | logger -t pg-media
+sync
+echo 3 > /proc/sys/vm/drop_caches
+python3 /opt/pg/harness/payloads/media/mapi.py jf play "Sine Wave Story" 90 --report || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/media/stack.sh drive movies linear 2>&1 | logger -t pg-media
+  ''',
+]

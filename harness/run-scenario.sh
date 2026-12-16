@@ -31,6 +31,7 @@ runner | runner-arm) source "$PG_HARNESS/target-runner.sh" ;;
 vm) source "$PG_HARNESS/target-vm.sh" ;;
 vm-*) source "$PG_HARNESS/target-vm-distro.sh" ;;
 container-*) source "$PG_HARNESS/target-container.sh" ;;
+media) source "$PG_HARNESS/target-media.sh" ;;
 *) die "unknown target $target" ;;
 esac
 

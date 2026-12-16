@@ -37,6 +37,8 @@ TARGETS = {
     "vm-arch": {"runs_on": "ubuntu-24.04", "overhead_min": 18},
     # A system container with its own init (harness/target-container.sh).
     "container-alpine": {"runs_on": "ubuntu-24.04", "overhead_min": 8},
+    # The media stack (harness/target-media.sh): pulling and configuring ten containers.
+    "media": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
 }
 CATEGORIES = {"disk", "memory", "service", "network", "security", "hardware", "hostile"}
 SOURCES = {"journal", "kernel", "docker", "file", "metrics"}

@@ -1,0 +1,41 @@
+# The only seeder stops sharing: the tracker still answers, but the torrent has
+# no peer left and stalls.
+id = "media-qbit-torrent-stalled"
+title = "Media stack: a torrent stalls when its only seeder leaves"
+target = "media"
+category = "network"
+time_limit_s = 360
+hold_seconds = 90
+baseline_seconds = 15
+
+[expected]
+playbook = "torrent_stalled"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "\"state\": \"stalledDL\""
+
+[setup]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M qbit add Static.Noise.Special manual
+$M qbit wait-state Static.Noise.Special downloading 180
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+python3 /opt/pg/harness/payloads/media/mapi.py seeder stop Static.Noise.Special
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M seeder start Static.Noise.Special
+$M qbit wait-state Static.Noise.Special downloading,uploading,stalledUP 120
+  ''',
+]

@@ -1,0 +1,44 @@
+# A media file is damaged after it was scanned: Jellyfin's ffmpeg fails on it.
+id = "media-jellyfin-transcode-crash"
+title = "Media stack: Jellyfin's ffmpeg transcode fails on a corrupt file"
+target = "media"
+category = "service"
+time_limit_s = 300
+hold_seconds = 15
+baseline_seconds = 15
+
+[expected]
+playbook = "jellyfin_transcode_failed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "FFmpeg exited with code"
+
+[[expected.detection]]
+source = "file"
+template_hint = "Invalid data found when processing input"
+
+[inject]
+steps = [
+  '''
+f="/mnt/pg-media/tv/Color Bar Chronicles/Season 01/Color Bar Chronicles - S01E02 - Pattern 2.mkv"
+cp -a "$f" /var/tmp/pg-media/aside/corrupt-original.mkv
+# Scramble the whole file in place: the size and the library entry stay, the
+# data (container header included) is gone, as after a bad copy.
+size=$(stat -c %s "$f")
+head -c "$size" /dev/urandom | dd of="$f" bs=4096 conv=notrunc status=none
+M="python3 /opt/pg/harness/payloads/media/mapi.py"
+$M jf play "Color Bar Chronicles - S01E02" 20 --report || true
+sleep 3
+$M jf play "Color Bar Chronicles - S01E02" 20 --report || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+f="/mnt/pg-media/tv/Color Bar Chronicles/Season 01/Color Bar Chronicles - S01E02 - Pattern 2.mkv"
+cp -a /var/tmp/pg-media/aside/corrupt-original.mkv "$f"
+python3 /opt/pg/harness/payloads/media/mapi.py jf play "Color Bar Chronicles - S01E02" 5 || true
+  ''',
+]

@@ -1,13 +1,14 @@
 # The VPN server stops answering (its own firewall drops the WireGuard port):
 # Gluetun's own health checks fail and it restarts the tunnel. (Docker's health
 # check on the image did not flip to unhealthy in testing: Gluetun reports
-# healthy again as soon as the tunnel restarts.)
+# healthy again as soon as the tunnel restarts.) Gluetun's small check runs once a
+# minute and retries for about two minutes before it gives up, hence the long hold.
 id = "media-gluetun-unhealthy"
 title = "Media stack: Gluetun goes unhealthy and keeps restarting the VPN"
 target = "media"
 category = "network"
-time_limit_s = 420
-hold_seconds = 150
+time_limit_s = 600
+hold_seconds = 270
 baseline_seconds = 15
 
 [expected]

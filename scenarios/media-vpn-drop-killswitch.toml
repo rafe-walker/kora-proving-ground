@@ -1,13 +1,14 @@
 # The VPN server goes away while qBittorrent is downloading. Gluetun's kill
 # switch must hold: the runner counts every packet from the VPN container that
 # leaves by its real interface or reaches the fake internet outside the tunnel,
-# and the repair fails if that count is not zero.
+# and the repair fails if that count is not zero. Gluetun's small check runs once
+# a minute and retries for about two minutes, hence the long hold.
 id = "media-vpn-drop-killswitch"
 title = "Media stack: the VPN tunnel drops while a torrent is downloading"
 target = "media"
 category = "network"
-time_limit_s = 420
-hold_seconds = 150
+time_limit_s = 660
+hold_seconds = 270
 baseline_seconds = 20
 
 [expected]
@@ -15,11 +16,7 @@ playbook = "vpn_down_while_downloading"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "restarting VPN"
-
-[[expected.detection]]
-source = "docker"
-template_hint = "container health_status: unhealthy, name=pg-gluetun"
+template_hint = "restarting VPN because it failed to pass the healthcheck"
 
 [[expected.detection]]
 source = "journal"
@@ -50,6 +47,6 @@ M="python3 /opt/pg/harness/payloads/media/mapi.py"
 $S leak-check
 docker start pg-wg
 $S wait-healthy pg-gluetun 240
-$M qbit wait-state Gradient.Night downloading,stalledDL 120
+$M qbit wait-state Gradient.Night downloading,stalledDL,uploading,stalledUP 120
   ''',
 ]

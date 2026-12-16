@@ -569,6 +569,10 @@ def jf_scan(wait=0):
 def jf_play(name, seconds=20, report=False, transcode=True):
     j = JF()
     item = j.find(name)
+    try:
+        j.token = j.login()  # play as the user, like a person in a client app
+    except Exception as exc:  # noqa: BLE001 - fall back to the API key
+        say(f"jellyfin: login failed, playing with the API key: {exc}")
     iid = item["Id"]
     session = "pg" + secrets.token_hex(6)
     if report:
@@ -761,7 +765,7 @@ def qbit_add(name, category="manual"):
     url = f"http://{E['IP_INDEXER']}:{E['PORT_INDEXER']}/dl/{rel['name']}.torrent"
     code, body = q.req("POST", "/torrents/add", {"urls": url, "category": category})
     say(f"qbit: add {rel['name']}: HTTP {code} {body}")
-    if code != 200:
+    if code not in (200, 202):
         raise SystemExit(1)
 
 

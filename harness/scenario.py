@@ -32,6 +32,7 @@ TARGETS = {
     "runner-arm": {"runs_on": "ubuntu-24.04-arm", "overhead_min": 8},
     "vm": {"runs_on": "ubuntu-24.04", "overhead_min": 15},
     "ha": {"runs_on": "ubuntu-24.04", "overhead_min": 20},
+    "haos": {"runs_on": "ubuntu-24.04", "overhead_min": 50},
 }
 CATEGORIES = {"disk", "memory", "service", "network", "security", "hardware", "hostile"}
 SOURCES = {"journal", "kernel", "docker", "file", "metrics"}

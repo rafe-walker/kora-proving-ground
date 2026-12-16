@@ -1,0 +1,41 @@
+# A full Home Assistant OS virtual machine. The harness reaches the host shell over ssh on port 22222 and kills the homeassistant container; the Supervisor's own logs say what it did about it.
+id = "haos-core-killed-supervisor-logs"
+title = "Home Assistant OS: Core is killed and the Supervisor reacts (real HAOS VM)"
+target = "haos"
+category = "service"
+time_limit_s = 480
+hold_seconds = 60
+baseline_seconds = 10
+
+[expected]
+playbook = "ha-core-container-died"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container die"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "hassio_supervisor"
+
+[inject]
+steps = [
+  '''
+docker ps --format '{{.Names}} {{.Image}} {{.Status}}'
+docker kill homeassistant
+sleep 45
+journalctl --no-pager -o cat -n 40 CONTAINER_NAME=hassio_supervisor | cut -c1-300 || true
+docker ps --format '{{.Names}} {{.Status}}'
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+for i in $(seq 1 30); do docker ps --format '{{.Names}} {{.Status}}' | grep -q '^homeassistant Up' && break; sleep 5; done
+docker start homeassistant >/dev/null 2>&1 || true
+mkdir -p /mnt/data/pg-bundle/extra
+docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}' > /mnt/data/pg-bundle/extra/docker-ps.txt
+docker logs --tail 300 hassio_supervisor > /mnt/data/pg-bundle/extra/supervisor.log 2>&1 || true
+  ''',
+]

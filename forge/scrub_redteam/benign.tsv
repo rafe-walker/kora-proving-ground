@@ -1,0 +1,67 @@
+# Hand-written benign lines for Forge's over-redaction count: category<TAB>line.
+# Synthetic values only (made with a fixed seed). None of these is a secret,
+# though many look like one. Some categories (bare 40/64 hex) are redacted by
+# scrub.rs on purpose; the per-category table shows the trade-off.
+git_sha_bare	git: HEAD is now at b3f8a472829173df4ea92168ec4eb2d7775a2dff Merge pull request from feature branch
+git_sha_labelled	actions/checkout: Checking out the ref, commit b3f8a472829173df4ea92168ec4eb2d7775a2dff
+git_sha_short	git: Updating 3f24b81..82f9e1d Fast-forward
+git_sha_in_url	runner: fetched https://git.example/org/repo/commit/41da85e9b692e194edb35c0d1667f5cae32c4b08
+git_sha_bare	git: HEAD is now at 84cdfb6be0253018ef4c0ebf287a2359382abc9a Merge pull request from feature branch
+git_sha_labelled	actions/checkout: Checking out the ref, commit 84cdfb6be0253018ef4c0ebf287a2359382abc9a
+git_sha_short	git: Updating c2e661a..5015522 Fast-forward
+git_sha_in_url	runner: fetched https://git.example/org/repo/commit/4aea79eb325b7a0fe71d9cc441e3498c772debc4
+git_sha_bare	git: HEAD is now at 2b3d45823d14763ef228457e50a37466e6af2681 Merge pull request from feature branch
+git_sha_labelled	actions/checkout: Checking out the ref, commit 2b3d45823d14763ef228457e50a37466e6af2681
+git_sha_short	git: Updating 78e9b91..b8141b0 Fast-forward
+git_sha_in_url	runner: fetched https://git.example/org/repo/commit/a143da1107e4ec1858cb7cbb74df71197f39d2ee
+uuid	kernel: EXT4-fs (sdb1): mounted filesystem 133a2f79-0d2e-4daa-bd35-e44b4d78f183 r/w with ordered data mode
+uuid	homeassistant.config_entries: Setting up entry 780f33f1-b591-4541-917a-ca79cf33f116 for zha
+uuid_no_dashes	jellyfin: Item 305a2fbe31cb4577a1e606d3189eb802 added to library Movies
+uuid	kernel: EXT4-fs (sdb1): mounted filesystem 5a76a865-40d9-46be-a86c-9d0ef288dbc6 r/w with ordered data mode
+uuid	homeassistant.config_entries: Setting up entry ae7d26c6-09f0-4b61-b8ad-61d313212146 for zha
+uuid_no_dashes	jellyfin: Item a37fc6a1e50c4ab5a923001d7208c682 added to library Movies
+uuid	kernel: EXT4-fs (sdb1): mounted filesystem 24ca8156-9e69-4d20-8f60-fd8f1d77c40d r/w with ordered data mode
+uuid	homeassistant.config_entries: Setting up entry 8aaa275b-6082-4cf1-8340-7dbe7ecdd394 for zha
+uuid_no_dashes	jellyfin: Item 38a5778abc434d3eb6e02ece6ae8ae2e added to library Movies
+sha256_labelled	docker: pulling image registry.example/app/web:1.4.2@sha256:4ccf315a21b0e4cc02ab1e7c18851dac58970cfadcba6114b8d70f4dd23524de
+sha256_labelled	sshd[2211]: Accepted publickey for alice from 192.0.2.7 port 50122 ssh2: ED25519 SHA256:noosB6sMDpyvhx2MHotNBuWJPVZRKbeyUItG0+FD8ME
+sha256_bare	apt: Hash Sum verified for libc6_2.39-0ubuntu8.3_amd64.deb: 9c3267dbd17bae3bb509dc47ab4871bac118c6cecb45bd68d254be62a966ea64
+md5_labelled	rsync: file list md5:54dc3a3868d80588acc2cbdb6dc90615 matches
+container_id_full	dockerd[1022]: level=info msg="shim disconnected" id=cd149bed60cbb9181142ceeaa5f6ab4e2d290e9a2325f3c239b489f7fbd73e44 namespace=moby
+container_id_short	docker: container a98343355bc5 exited with code 137
+trace_id	otel: traceparent=00-1dd74ae78c45cb5ff0c34666a6b0d29d-7a1be36a5af354e4-01 span finished in 12ms
+request_id	nginx: request_id=6261893c930b99b6b2cd09009030b4e0 status=200 upstream=app:8080 rt=0.012
+npm_integrity	npm: added lodash@4.17.21 integrity sha512-JCwWyW49YOgwQrXtda8fQrjQWi5tgIesVQBScPANfNH1yHfFd+yf4iGt7xKRiDVkioa40H03+5GvdQj1F+G5mg==
+go_sum	go: verifying example.org/mod@v1.2.3: h1:opJBDcQfxWeTnQh73tekSJy6CEJ9Dd3EX+m+QMtSRg8=
+ulid	app: job FE89FPK7QQ4GJE2WR4YKCMPPJ7 queued on worker-3
+base64_data	frontend: inline icon data:image/png;base64,t/jbZ1cJXAC02aXRXoDLTKw6JYsXxq3AYywTl7lgqV7NuA2Mc22q5nHM/1Iv9HCE
+k8s_name	kubelet: pod="default/web-deployment-82aa4a4539-fdbrs" status Running
+pgp_fingerprint	apt: using key C540 D40A 84DD EB45 6F47 DA1A C968 EF71 662C FB70
+wireguard_pubkey	wg: peer wbxYc55q5qUauhY3YStyfIoZuC/cBc2PGO9E6KUYpG8= latest handshake 42 seconds ago
+etag	caddy: served /static/app.js etag="W/49278031ca97e2767069cc54" size=48213
+sha256_labelled	docker: pulling image registry.example/app/web:1.4.2@sha256:30a01fba4da80c4082db3b0b4de95e1c8659ee5338c09c6c97b7e575b105f71e
+sha256_labelled	sshd[2211]: Accepted publickey for alice from 192.0.2.7 port 50122 ssh2: ED25519 SHA256:TjwcD0jHUuHThohIyjkGSdcXn2HlBwv7tFyAVr9gJRI
+sha256_bare	apt: Hash Sum verified for libc6_2.39-0ubuntu8.3_amd64.deb: c1f1e95f7e5a8f9506da07ee16e7496307e751717c425bd8cb4a74b375409e10
+md5_labelled	rsync: file list md5:2c42f6ee4f4f87dc1dd3caa6c882f54b matches
+container_id_full	dockerd[1022]: level=info msg="shim disconnected" id=56e33e3836a11e9befa823f541e0cf85f53d3754d774f76e819a2663d0a3df7c namespace=moby
+container_id_short	docker: container 7ebf938105e3 exited with code 137
+trace_id	otel: traceparent=00-4175b0d90c9252622967dc83f1dc0756-4d0a9088ff74f82b-01 span finished in 12ms
+request_id	nginx: request_id=a727b9ad7c5a0628925bcda2c1f06118 status=200 upstream=app:8080 rt=0.012
+npm_integrity	npm: added lodash@4.17.21 integrity sha512-BcvMLpwfD3GKlqfNy0J/lxRoUTyuz8pO9nji0xk3H2rcCeyYrMbfaDOQl9GTsTIUnILbelawSPaiTAPVtc8Dpg==
+go_sum	go: verifying example.org/mod@v1.2.3: h1:PAWGFlQTYibXCcCrbtMVnOkCF9DdKo2TO0z8zJIU+yY=
+ulid	app: job 6W52S141AGPBAZX525KPHSAB21 queued on worker-3
+base64_data	frontend: inline icon data:image/png;base64,+h75SxYi3Yurt0qiZXiyZeHm0CMQTfbmQSVFzwkXP9VwQzH6StazCAO8lmnj1kp9
+k8s_name	kubelet: pod="default/web-deployment-c985910e80-yy4sp" status Running
+pgp_fingerprint	apt: using key 1BBE D1E6 E1F2 BAF0 FDD5 1BA7 6814 A12E 9279 3581
+wireguard_pubkey	wg: peer zlJKOqGBOaHjQ+ut/g4t2m6fLXe4NeuL4fr34H2JZdM= latest handshake 42 seconds ago
+etag	caddy: served /static/app.js etag="W/3d17c10843af1e35d797bab9" size=48213
+version	apt: The following packages will be upgraded: linux-image-6.8.0-50-generic openssh-server 1:9.6p1-3ubuntu13.5
+version	cargo: Compiling kora-core v0.1.0 (/srv/build/flynnos/crates/kora-core)
+words	homeassistant: Error fetching sensor.solar_production_today data: TimeoutError
+words	systemd[1]: Started Daily apt download activities.
+words	sonarr: [Warn] DownloadedEpisodesImportService: No files found are eligible for import
+key_name_no_secret	app: token_file=/run/app/token.path loaded, password_hash_algo=argon2id
+key_name_no_secret	app: token validation failed for the request; retry in 5s
+key_name_no_secret	nextcloud: password policy min_length=12 enforce_numeric=true
+long_identifier	ExampleServiceConfigurationLoader2026 loaded 12 entries from LibraryMonitorRefreshTask2
+timestamp	redis: 1:M 15 Dec 2026 18:46:19.081 * Background saving terminated with success

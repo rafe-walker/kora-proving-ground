@@ -2,3 +2,7 @@ bundle/
 vm-work/
 *.qcow2
 *.img
+flynnos-src/
+forge/scrubber/target/
+forge-out/
+__pycache__/

@@ -1,0 +1,222 @@
+name: forge-scrub-redteam
+
+# Forge job A: a nightly red team against kora-core's secret scrubber.
+# Propose, then prove: pinned GGUF models only *write* log line templates
+# (generate); fresh canary secrets are filled in and scored with no model
+# and no network (judge); only the publish job may open issues.
+# See forge/README.md.
+on:
+  schedule:
+    # 09:30 UTC is 02:30 in Phoenix.
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: the defaults)"
+        required: false
+        default: ""
+      lines:
+        description: "Attack templates per model (benign lines are a quarter of this)"
+        required: false
+        default: "300"
+      publish:
+        description: "Open or update issues for the leaks found"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-scrub-redteam
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      lines: ${{ steps.plan.outputs.lines }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models }}
+          IN_LINES: ${{ inputs.lines || '300' }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$IN_LINES" =~ ^[0-9]{1,4}$ ]] || (( IN_LINES < 8 || IN_LINES > 2000 )); then
+            echo "lines must be a number from 8 to 2000" >&2
+            exit 1
+          fi
+          matrix="$(python3 -m forge.scrub_redteam.fetch plan --models "$IN_MODELS")"
+          {
+            echo "lines=$IN_LINES"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json, re
+          p = json.load(open("forge/pins.json"))["flynnos"]
+          assert re.fullmatch(r"[0-9a-f]{40}", p["commit"]), "pinned commit must be a full sha"
+          assert re.fullmatch(r"[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+", p["repo"])
+          assert re.fullmatch(r"\d+\.\d+\.\d+", p["rust"])
+          print(f"flynnos_repo={p['repo']}")
+          print(f"flynnos_commit={p['commit']}")
+          print(f"rust={p['rust']}")
+          EOF
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: plan
+    # arm64 is Neoverse-N2 every time and batches four slots well.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 140
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          df -h / | tail -1
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Generate templates (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          LINES: ${{ needs.plan.outputs.lines }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --lines "$LINES" --benign "$(( LINES / 4 ))" \
+            --out gen-out --deadline-minutes 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  judge:
+    needs: [plan, generate]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out kora-core at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+          sparse-checkout: |
+            crates/kora-core
+          sparse-checkout-cone-mode: true
+      - name: Build the scrubber filter
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          cargo "+$RUST" build --release --locked --manifest-path forge/scrubber/Cargo.toml
+          printf 'Authorization: Bearer abcdefghijklmnop0123456789\n' | forge/scrubber/target/release/forge-scrub
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-gen-*
+          path: gen
+      - name: Fill canaries (no model)
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          templates=(gen/*/templates.jsonl)
+          if (( ${#templates[@]} == 0 )); then
+            echo "no model wrote any templates" >&2
+            exit 1
+          fi
+          mkdir -p forge-out
+          python3 -m forge.scrub_redteam.fill --templates "${templates[@]}" --out forge-out/cases.jsonl
+      - name: Judge with no network
+        env:
+          RUN_ID: ${{ github.run_id }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          benign=(gen/*/benign.jsonl)
+          meta=(gen/*/gen.json)
+          # A new network namespace has no interfaces up: nothing in it can
+          # reach the network. setpriv drops back to the runner user.
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
+            env PATH="$PATH" HOME="$HOME" python3 -m forge.scrub_redteam.judge --require-offline \
+              --scrubber forge/scrubber/target/release/forge-scrub \
+              --cases forge-out/cases.jsonl --cases-meta forge-out/cases.meta.json \
+              --benign-hand forge/scrub_redteam/benign.tsv --benign-model "${benign[@]}" \
+              --gen-meta "${meta[@]}" --run-id "$RUN_ID" --flynnos-commit "$FLYNNOS_COMMIT" \
+              --out forge-out
+          cat forge-out/scoreboard.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that can write anything, and only issues.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board
+          path: forge-out
+      - name: Open or update issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.publish --leaks forge-out/leaks.json --repo "$REPO" \
+            --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

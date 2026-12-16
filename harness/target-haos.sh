@@ -66,8 +66,9 @@ t_up() {
     }
   done
   log "the OS is up; waiting for the Supervisor to install and start Home Assistant Core"
+  # Core first runs as a "landing page" image; the real one comes once the Supervisor has pulled it.
   for i in $(seq 1 200); do
-    if haos_ssh "docker ps --format '{{.Names}} {{.Status}}'" 2>/dev/null | grep -q '^homeassistant Up'; then break; fi
+    if haos_ssh "docker ps --format '{{.Names}} {{.Image}} {{.Status}}'" 2>/dev/null | grep '^homeassistant ' | grep -v landingpage | grep -q ' Up '; then break; fi
     sleep 6
     [[ $i -lt 200 ]] || {
       haos_ssh 'docker ps -a; docker logs --tail 40 hassio_supervisor' >&2 2>&1 || true
@@ -78,6 +79,8 @@ t_up() {
   log "copying the harness in"
   haos_ssh 'mkdir -p /mnt/data/pg /mnt/data/pg-bundle'
   tar -C "$PG_ROOT" --exclude=./vm-work --exclude=./bundle --exclude=./.git -cf - . | haos_ssh 'tar -C /mnt/data/pg -xf -'
+  # The OS has no real bash and no python: its own collector replaces the stock one.
+  haos_ssh 'cat > /mnt/data/pg/harness/collector.sh && chmod +x /mnt/data/pg/harness/collector.sh' <"$PG_HARNESS/haos-collector.sh"
   cd "$PG_ROOT" || die "cannot return to $PG_ROOT"
 }
 

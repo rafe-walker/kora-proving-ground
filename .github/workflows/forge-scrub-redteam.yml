@@ -6,8 +6,8 @@ name: forge-scrub-redteam
 # and no network (judge); only the publish job may open issues.
 # See forge/README.md.
 on:
-  # TEMPORARY for the first live runs: workflow_dispatch needs the file on
-  # main. Removed before merge.
+  # TEMPORARY for the first live runs (the second one publishes):
+  # workflow_dispatch needs the file on main. Removed before merge.
   push:
     branches: [forge-scrub-redteam]
     paths: [".github/workflows/forge-scrub-redteam.yml"]
@@ -201,7 +201,7 @@ jobs:
 
   publish:
     needs: judge
-    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The only job that can write anything, and only issues.

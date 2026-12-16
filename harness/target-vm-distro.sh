@@ -121,7 +121,7 @@ vm_wait_console() { # pattern seconds
 vm_wait_ssh() { # seconds
   local i
   for i in $(seq 1 $((${1:-300} / 4))); do
-    vm_ssh true 2>/dev/null && return 0
+    PG_SSH_TIMEOUT=30 vm_ssh true 2>/dev/null && return 0
     sleep 4
   done
   log "VM did not come back on ssh"
@@ -174,7 +174,7 @@ UD
 
   vm_wait_ssh 400 || die "VM never accepted ssh"
   log "VM is up; waiting for cloud-init"
-  vm_ssh 'sudo cloud-init status --wait' >/dev/null || log "cloud-init reported a problem"
+  PG_SSH_TIMEOUT=900 vm_ssh 'sudo cloud-init status --wait' >/dev/null || log "cloud-init reported a problem"
   vm_ssh 'grep -E "^(PRETTY_NAME)=" /etc/os-release; uname -r; cat /proc/cmdline' >&2 || true
   if [[ $PG_VM_DISTRO == fedora ]]; then
     vm_ssh 'getenforce' >&2 || true
@@ -200,7 +200,7 @@ t_run() {
     return
   fi
   printf '%s\n' "$1" | vm_ssh 'cat > /tmp/pg-step.sh'
-  vm_ssh "sudo timeout $cap env DEBIAN_FRONTEND=noninteractive bash -euo pipefail /tmp/pg-step.sh </dev/null"
+  PG_SSH_TIMEOUT=$((cap + 60)) vm_ssh "sudo timeout $cap env DEBIAN_FRONTEND=noninteractive bash -euo pipefail /tmp/pg-step.sh </dev/null"
 }
 
 t_info() {

@@ -51,6 +51,7 @@ fail() { # status message
 }
 
 # A target may run the collector its own way (t_collect); the default runs it on the target.
+# shellcheck disable=SC2317,SC2329  # called from finish() too, which only runs from the EXIT trap
 collector() { # start|stop
   if declare -F t_collect >/dev/null; then
     t_collect "$1"
@@ -61,6 +62,7 @@ collector() { # start|stop
   fi
 }
 
+# shellcheck disable=SC2317,SC2329  # called from finish(), which only runs from the EXIT trap
 do_repair() {
   [[ $repaired -eq 0 ]] || return 0
   repaired=1
@@ -73,6 +75,7 @@ do_repair() {
   fi
 }
 
+# shellcheck disable=SC2317,SC2329  # only runs from the EXIT trap below
 finish() {
   local rc=$?
   set +e
@@ -81,6 +84,7 @@ finish() {
   if [[ $collecting -eq 1 ]]; then
     collector stop
     t_fetch "$PG_REMOTE_OUT" "$bundle" || fail collect_failed "could not fetch the bundle from the target"
+    sc scrub "$bundle" || fail collect_failed "could not scrub the bundle"
   fi
   PG_T_BUNDLE=$(now_utc)
   PG_TARGET_INFO=$(t_info 2>/dev/null)
@@ -107,7 +111,7 @@ run_steps "$id" setup || {
   exit 1
 }
 
-# The time limit covers the scenario itself, not the boot.
+# The time limit covers the scenario itself (baseline, inject steps and hold), not the boot.
 deadline=$(($(date +%s) + time_limit))
 
 collector start
@@ -120,13 +124,20 @@ PG_T_START=$(now_utc)
 printf '{"scenario_id":"%s","inject_start_utc":"%s"}\n' "$id" "$PG_T_START" >"$bundle/extra/truth-start.json"
 injected=1
 log "injecting"
-if run_steps "$id" inject; then
+PG_DEADLINE=$deadline
+export PG_DEADLINE
+inject_rc=0
+run_steps "$id" inject || inject_rc=$?
+unset PG_DEADLINE
+if [[ $inject_rc -eq 0 ]]; then
   remaining=$((deadline - $(date +%s)))
   [[ $remaining -gt 0 ]] || remaining=0
   wait_s=$((hold < remaining ? hold : remaining))
   [[ $wait_s -ge $hold ]] || fail time_limit "time limit of ${time_limit}s reached before the hold finished"
   log "holding the fault for ${wait_s}s"
   sleep "$wait_s"
+elif [[ $inject_rc -eq 124 ]]; then
+  fail time_limit "an inject step hit the time limit of ${time_limit}s"
 else
   fail inject_failed "an inject step failed"
 fi

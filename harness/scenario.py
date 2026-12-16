@@ -9,6 +9,8 @@ Commands:
                              print the GitHub Actions matrix as JSON
   bundle ID DIR              write truth.json and meta.json into DIR
                              (timestamps and status come from PG_* env vars)
+  scrub DIR                  remove runner-environment details from the fetched
+                             logs in DIR (see docs/bundle-format.md, "Scrubbing")
 """
 
 import fnmatch
@@ -200,6 +202,84 @@ def bundle(sid, outdir):
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
 
+# --- scrubbing -------------------------------------------------------------
+# The logs of a hosted runner say things about the runner that a public bundle
+# should not carry. Rules are applied to every file under the bundle except the
+# JSON written by the harness itself. Each rule is (name, bytes regex, replacement).
+
+PRIVATE_V4 = (
+    rb"\b(?:10\.(?!0\.2\.)\d{1,3}\.\d{1,3}\.\d{1,3}"  # 10.0.2.x is qemu user networking: kept
+    rb"|192\.168\.\d{1,3}\.\d{1,3}"
+    rb"|169\.254\.\d{1,3}\.\d{1,3}"
+    rb"|172\.(?:1[6]|1[89]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b"  # 172.17.x (docker0) is kept
+)
+# Token shapes are built from pieces so secret scanning never sees a literal.
+GH_TOKEN = rb"\b(?:gh[pousr]_|github_" + rb"pat_)[A-Za-z0-9_]{20,}"
+SCRUB_RULES = [
+    ("github-token", re.compile(GH_TOKEN), b"REDACTED-TOKEN"),
+    (
+        "token-env",
+        re.compile(rb"\b(ACTIONS_[A-Z_]*TOKEN|GITHUB_TOKEN|RUNNER_[A-Z_]*TOKEN)=[^\s\"']+"),
+        rb"\1=REDACTED",
+    ),
+    ("bearer", re.compile(rb"(?i)\b(authorization: *(?:bearer|basic|token)) +[A-Za-z0-9._~+/=-]{8,}"), rb"\1 REDACTED"),
+    ("private-ip", re.compile(PRIVATE_V4), b"REDACTED-IP"),
+    (
+        "hardware-name",
+        re.compile(rb"Hardware name: (?!QEMU)[^\n\"]*"),
+        b"Hardware name: REDACTED (hosted runner)",
+    ),
+    ("workspace-path", re.compile(rb"/home/runner/work/[^/\s\"]+/[^/\s\"]+"), b"/home/runner/work/REPO/REPO"),
+    ("runner-agent", re.compile(rb"hosted-compute-agent"), b"runner-agent"),
+    ("cloud-kernel", re.compile(rb"(\d+\.\d+\.\d+-\d+)-(?:azure|aws|gcp|gke)\b"), rb"\1-cloud"),
+    ("cloud-device", re.compile(rb"cloud-azure_resource"), b"cloud-resource"),
+]
+# Identifiers that name one particular machine or boot: replaced by a salted
+# hash, stable inside one bundle (events still group) and not linkable across bundles.
+ID_FIELDS = re.compile(rb'("_(?:MACHINE_ID|BOOT_ID)"\s*:\s*")([0-9a-fA-F]{32})(")')
+ID_BARE = re.compile(rb"(?<![0-9a-fA-F])(?:MACHINE_ID|BOOT_ID|machine-id|boot_id)([=: ]+)([0-9a-fA-F]{32})\b")
+SKIP = {"truth.json", "meta.json"}
+
+
+def scrub_bytes(data, salt):
+    import hashlib
+
+    def pseudo(raw):
+        return hashlib.sha256(salt + raw).hexdigest()[:32].encode()
+
+    counts = {}
+    data, n = ID_FIELDS.subn(lambda m: m.group(1) + pseudo(m.group(2)) + m.group(3), data)
+    if n:
+        counts["machine-or-boot-id"] = n
+    data, n = ID_BARE.subn(lambda m: m.group(0).replace(m.group(2), pseudo(m.group(2))), data)
+    if n:
+        counts["machine-or-boot-id"] = counts.get("machine-or-boot-id", 0) + n
+    for name, rx, repl in SCRUB_RULES:
+        data, n = rx.subn(repl, data)
+        if n:
+            counts[name] = n
+    return data, counts
+
+
+def scrub(outdir):
+    salt = os.urandom(16)
+    total = {}
+    root = Path(outdir)
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.is_symlink() or path.name in SKIP and path.parent == root:
+            continue
+        raw = path.read_bytes()
+        new, counts = scrub_bytes(raw, salt)
+        if new != raw:
+            path.write_bytes(new)
+        for k, v in counts.items():
+            total[k] = total.get(k, 0) + v
+    note = {"scrubbed": total}
+    (root / "extra").mkdir(exist_ok=True)
+    (root / "extra" / "scrub.json").write_text(json.dumps(note, indent=2) + "\n", encoding="utf-8")
+    print("scrub: " + (", ".join(f"{k} x{v}" for k, v in sorted(total.items())) or "nothing to scrub"))
+
+
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
@@ -228,6 +308,8 @@ def main(argv):
         plan(filt, rnd, seed)
     elif cmd == "bundle":
         bundle(argv[2], argv[3])
+    elif cmd == "scrub":
+        scrub(argv[2])
     else:
         sys.exit(__doc__)
 

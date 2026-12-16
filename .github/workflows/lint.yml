@@ -23,7 +23,7 @@ jobs:
         run: python3 harness/scenario.py check
       - name: Every workflow action is pinned by sha
         run: |
-          if grep -RhE '^\s*-?\s*uses:' .github | grep -v '\./' | grep -vE '@[0-9a-f]{40}( |$)'; then
+          if grep -RhE '^\s*-?\s*uses:' .github | grep -vE '^\s*-?\s*uses:\s*\./' | grep -vE '@[0-9a-f]{40}( |$)'; then
             echo "unpinned action found" >&2
             exit 1
           fi

@@ -132,6 +132,23 @@ def wait_running(seconds):
     return 1
 
 
+def fill_section(schema):
+    """Answer the required fields of a form section with the plainest choice."""
+    out = {}
+    for sub in schema:
+        sel = sub.get("selector") or {}
+        if "default" in sub:
+            out[sub["name"]] = sub["default"]
+        elif "boolean" in sel:
+            out[sub["name"]] = False
+        elif "select" in sel:
+            opts = [o["value"] if isinstance(o, dict) else o for o in sel["select"].get("options", [])]
+            out[sub["name"]] = "off" if "off" in opts else (opts[0] if opts else "")
+        elif sub.get("required"):
+            out[sub["name"]] = ""
+    return out
+
+
 def add_mqtt():
     token = access_token()
     status, flow = http("POST", "/api/config/config_entries/flow", body={"handler": "mqtt", "show_advanced_options": False}, token=token)
@@ -154,7 +171,7 @@ def add_mqtt():
             # Newer forms keep their extra settings in sections; an empty section takes the defaults.
             for field in flow.get("data_schema") or []:
                 if field.get("type") == "expandable":
-                    body[field["name"]] = {}
+                    body[field["name"]] = fill_section(field.get("schema") or [])
         last_form = flow
         status, flow = http("POST", f"/api/config/config_entries/flow/{flow['flow_id']}", body=body, token=token)
     print(f"mqtt flow did not finish: {flow}", file=sys.stderr)

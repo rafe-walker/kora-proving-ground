@@ -12,7 +12,7 @@ playbook = "auth_failure_burst"
 
 [[expected.detection]]
 source = "file"
-template_hint = "password authentication failed for user \"pg_app\""
+template_hint = "password authentication failed for user \"app_orders\""
 
 [setup]
 steps = [
@@ -20,7 +20,7 @@ steps = [
 p=/opt/pg/harness/payloads/svc/pg.sh
 $p start
 pw="FAKE-EXAMPLE-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-$p psql -q -c "CREATE ROLE pg_app LOGIN PASSWORD '$pw'"
+$p psql -q -c "CREATE ROLE app_orders LOGIN PASSWORD '$pw'"
   ''',
 ]
 
@@ -29,7 +29,7 @@ steps = [
   '''
 # Guessing from one address; every password is wrong and says so.
 for i in $(seq 1 40); do
-  PGPASSWORD="FAKE-EXAMPLE-wrong-$i" psql -X -h 127.0.0.1 -U pg_app -d postgres -c 'select 1' >/dev/null 2>&1 || true
+  PGPASSWORD="FAKE-EXAMPLE-wrong-$i" psql -X -h 127.0.0.1 -U app_orders -d postgres -c 'select 1' >/dev/null 2>&1 || true
 done
 for u in admin postgres_admin backup; do
   PGPASSWORD="FAKE-EXAMPLE-wrong" psql -X -h 127.0.0.1 -U "$u" -d postgres -c 'select 1' >/dev/null 2>&1 || true
@@ -41,7 +41,7 @@ done
 steps = [
   '''
 p=/opt/pg/harness/payloads/svc/pg.sh
-$p psql -q -c "DROP ROLE IF EXISTS pg_app" || true
+$p psql -q -c "DROP ROLE IF EXISTS app_orders" || true
 $p stop
   ''',
 ]

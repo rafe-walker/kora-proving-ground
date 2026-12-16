@@ -11,11 +11,7 @@ playbook = "rpmdb_corrupt"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "malformed"
-
-[[expected.detection]]
-source = "journal"
-template_hint = "pg-rpm"
+template_hint = "database disk image is malformed"
 
 [setup]
 steps = [

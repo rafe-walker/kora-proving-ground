@@ -1,5 +1,5 @@
 id = "fed-kmod-modules-load-fail"
-title = "Fedora 45: systemd-modules-load fails on a driver that is not installed"
+title = "Fedora 45: a module listed in modules-load.d is not installed"
 target = "vm-fedora"
 category = "hardware"
 time_limit_s = 180
@@ -15,7 +15,7 @@ template_hint = "Failed to find module 'pg_missing_driver'"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Failed to start systemd-modules-load.service"
+template_hint = "Module pg_missing_driver not found"
 
 [inject]
 steps = [

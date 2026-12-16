@@ -200,7 +200,7 @@ t_run() {
     return
   fi
   printf '%s\n' "$1" | vm_ssh 'cat > /tmp/pg-step.sh'
-  PG_SSH_TIMEOUT=$((cap + 60)) vm_ssh "sudo timeout $cap env DEBIAN_FRONTEND=noninteractive bash -euo pipefail /tmp/pg-step.sh </dev/null"
+  PG_SSH_TIMEOUT=$((cap + 60)) vm_ssh "sudo timeout $cap env DEBIAN_FRONTEND=noninteractive bash -euo pipefail /tmp/pg-step.sh </dev/null" </dev/null
 }
 
 t_info() {

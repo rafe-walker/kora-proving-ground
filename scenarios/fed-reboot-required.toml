@@ -28,7 +28,9 @@ dnf needs-restarting -r 2>&1 | systemd-cat -t pg-needs-restarting || true
 [inject]
 steps = [
   '''
-dnf -y upgrade kernel kernel-core kernel-modules kernel-modules-core 2>&1 | tail -n 30 | systemd-cat -t pg-dnf-upgrade || true
+# Only the kernel packages this image has (the cloud image carries kernel-core, not kernel).
+mapfile -t kpkgs < <(rpm -qa --qf '%{NAME}\n' 'kernel*' | grep -E '^kernel(-core|-modules|-modules-core)?$' | sort -u)
+dnf -y upgrade "${kpkgs[@]}" 2>&1 | tail -n 30 | systemd-cat -t pg-dnf-upgrade || true
 rpm -q kernel-core 2>&1 | systemd-cat -t pg-dnf-upgrade
 dnf needs-restarting -r 2>&1 | systemd-cat -t pg-needs-restarting || true
   ''',

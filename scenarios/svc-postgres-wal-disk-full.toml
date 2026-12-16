@@ -53,6 +53,8 @@ steps = [
   '''
 ver=$(/opt/pg/harness/payloads/svc/pg.sh cluster | awk '{print $1}')
 pg_ctlcluster "$ver" pgwal stop -m immediate 2>/dev/null || true
+# pg_dropcluster deletes the cluster's log: keep a copy for the bundle (extra/pg-postgresql-pgwal.log).
+cp "/var/log/postgresql/postgresql-$ver-pgwal.log" /var/log/pg-postgresql-pgwal.log || true
 pg_dropcluster --stop "$ver" pgwal || true
 /opt/pg/harness/payloads/loopfs.sh destroy pgwal
   ''',

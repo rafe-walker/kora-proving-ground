@@ -80,9 +80,8 @@ dkms install pg-dummy/1.0 -k "$(uname -r)"
 steps = [
   '''
 apt-get install -y -o DPkg::Lock::Timeout=120 linux-image-amd64 linux-headers-amd64 2>&1 | systemd-cat -t pg-apt-kernel || true
-for f in /var/lib/dkms/pg-dummy/1.0/build/make.log /var/lib/dkms/pg-dummy/1.0/*/*/log/make.log; do
-  if [[ -f $f ]]; then cp "$f" /var/tmp/pg-bundle/extra/dkms-make.log; fi
-done
+# Keep every build log DKMS wrote (the good one and the failed one).
+find /var/lib/dkms/pg-dummy -name make.log -print0 | xargs -0 -r cat > /var/tmp/pg-bundle/extra/dkms-make.log
 dkms status 2>&1 | systemd-cat -t pg-dkms-status || true
   ''',
 ]

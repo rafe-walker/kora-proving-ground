@@ -21,7 +21,7 @@ log) echo "/var/log/postgresql/postgresql-$ver-$name.log" ;;
 start)
   systemctl start "postgresql@$ver-$name.service"
   for _ in $(seq 1 30); do
-    pg_isready -q && exit 0
+    runuser -u postgres -- pg_isready -q && exit 0
     sleep 1
   done
   exit 1

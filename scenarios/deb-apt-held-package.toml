@@ -15,7 +15,7 @@ template_hint = "Held packages were changed and -y was used without --allow-chan
 
 [[expected.detection]]
 source = "journal"
-template_hint = "pg-app"
+template_hint = "The following packages have been kept back"
 
 [setup]
 steps = [

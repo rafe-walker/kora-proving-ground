@@ -11,11 +11,11 @@ playbook = "dnf_history_corrupt"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "malformed"
+template_hint = "database disk image is malformed"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "pg-dnf-history"
+template_hint = "SQL statement execution failed"
 
 [setup]
 steps = [

@@ -12,7 +12,11 @@ playbook = "postgres_crash_recovery"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "Main process exited, code=killed, status=9/KILL"
+template_hint = "Removed stale pid file"
+
+[[expected.detection]]
+source = "file"
+template_hint = "database system was interrupted; last known up at"
 
 [[expected.detection]]
 source = "file"

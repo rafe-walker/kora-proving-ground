@@ -15,7 +15,7 @@ template_hint = "required key missing from keyring"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "failed to commit transaction"
+template_hint = "could not be looked up remotely"
 
 # The package is built by hand (no makepkg, no compiler) and signed with a
 # throwaway key made on the spot, marked FAKE, that pacman's keyring has never

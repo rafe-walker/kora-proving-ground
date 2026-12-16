@@ -26,7 +26,7 @@ chmod 0777 /var/log/pg-app
 seq 1 5000 | sed 's/^/pg-app request /' > /var/log/pg-app/app.log
 cat > /etc/logrotate.d/pg-app <<'CONF'
 /var/log/pg-app/*.log {
-    daily
+    size 1k
     rotate 3
     compress
     missingok

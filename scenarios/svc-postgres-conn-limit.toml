@@ -28,7 +28,7 @@ $p start
 systemctl restart "postgresql@$ver-$name.service"
 pw="FAKE-EXAMPLE-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 echo "$pw" > /var/tmp/pg-app.pw && chmod 600 /var/tmp/pg-app.pw
-$p psql -q -c "CREATE ROLE pg_app LOGIN PASSWORD '$pw'"
+$p psql -q -c "CREATE ROLE app_orders LOGIN PASSWORD '$pw'"
   ''',
 ]
 
@@ -39,7 +39,7 @@ p=/opt/pg/harness/payloads/svc/pg.sh
 pw=$(cat /var/tmp/pg-app.pw)
 # An app with a connection leak: each request opens a session and never closes it.
 for i in $(seq 1 14); do
-  PGPASSWORD=$pw setsid psql -X -h 127.0.0.1 -U pg_app -d postgres -c 'select pg_sleep(120)' >/dev/null 2>>/var/tmp/pg-psql.err </dev/null &
+  PGPASSWORD=$pw setsid psql -X -h 127.0.0.1 -U app_orders -d postgres -c 'select pg_sleep(120)' >/dev/null 2>>/var/tmp/pg-psql.err </dev/null &
   sleep 0.3
 done
 # An admin trying to look, as superuser, once the reserved slots are taken too.
@@ -59,8 +59,8 @@ p=/opt/pg/harness/payloads/svc/pg.sh
 read -r ver name < <($p cluster)
 pkill -x psql || true
 sleep 1
-$p psql -q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'pg_app'" >/dev/null || true
-$p psql -q -c "DROP ROLE IF EXISTS pg_app" || true
+$p psql -q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'app_orders'" >/dev/null || true
+$p psql -q -c "DROP ROLE IF EXISTS app_orders" || true
 pg_conftool "$ver" "$name" remove max_connections || true
 $p stop
 rm -f /var/tmp/pg-app.pw /var/tmp/pg-psql.err

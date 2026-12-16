@@ -11,12 +11,12 @@ packages = ["redis-server"]
 playbook = "redis_aof_write_error"
 
 [[expected.detection]]
-source = "file"
-template_hint = "No space left on device"
+source = "journal"
+template_hint = "MISCONF Errors writing to the AOF file: No space left on device"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "MISCONF"
+template_hint = "aof_last_write_status:err"
 
 # /var/lib/redis is put on a 32 MB volume, then AOF is switched on and a bulk
 # write outgrows it.

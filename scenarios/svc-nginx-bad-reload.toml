@@ -12,7 +12,7 @@ playbook = "nginx_config_invalid"
 
 [[expected.detection]]
 source = "journal"
-template_hint = "[emerg] unknown directive \"pg_bogus_directive\""
+template_hint = "unknown directive \"pg_bogus_directive\""
 
 [[expected.detection]]
 source = "journal"

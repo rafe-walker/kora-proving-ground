@@ -82,7 +82,7 @@ target, so they stay true even when the scenario skews the target's clock.
   (`cpu_some`, `memory_some`, `memory_full`, `io_some`, `io_full` with
   `avg10`/`avg60`/`avg300`/`total`), `memory` (kB values), `disks` (every real
   mounted file system: `used_pct`, `free_bytes`, `inodes_free`).
-- **extra/**: `system.txt`, `dpkg.log` and `apt-term.log` (new lines since the
+- **extra/**: `system.txt`, `dpkg.log` and `term.log` (apt) (new lines since the
   start), collector stderr files, `vm-console.log` for the `vm` target, and
   `truth-start.json`, written before the injection began.
 

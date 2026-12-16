@@ -59,7 +59,7 @@ def get_scenario(sid):
 
 
 def steps_of(data, phase):
-    return list(data.get(phase, {}).get("steps", []))
+    return [x.strip() if isinstance(x, str) else x for x in data.get(phase, {}).get("steps", [])]
 
 
 def check():

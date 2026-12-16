@@ -1,0 +1,77 @@
+id = "svc-nginx-tls-expiring"
+title = "nginx: the served TLS certificate expires in two days"
+target = "runner"
+category = "security"
+time_limit_s = 180
+hold_seconds = 15
+baseline_seconds = 15
+packages = ["nginx"]
+
+[expected]
+playbook = "tls_cert_expiring"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Certificate will expire"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "expires within 14 days"
+
+# A fresh throwaway CA signs two leaf certificates: one good for 60 days
+# (baseline), one good for 2 days (the fault). A certificate check, as a
+# monitoring timer would run it, warns 14 days ahead.
+[setup]
+steps = [
+  '''
+t=/opt/pg/harness/payloads/svc/tls.sh
+$t ca
+$t leaf good 60
+$t leaf short 2
+cp /etc/nginx/pg-tls/good.crt /etc/nginx/pg-tls/site.crt
+cp /etc/nginx/pg-tls/good.key /etc/nginx/pg-tls/site.key
+cat > /etc/nginx/conf.d/pg-tls.conf <<'CONF'
+server {
+    listen 127.0.0.1:8443 ssl;
+    server_name pg-site.example.test;
+    ssl_certificate /etc/nginx/pg-tls/site.crt;
+    ssl_certificate_key /etc/nginx/pg-tls/site.key;
+    location / { return 200 "tls ok\n"; }
+}
+CONF
+systemctl start nginx
+systemctl reload nginx
+cat > /usr/local/sbin/pg-certcheck <<'SH'
+#!/bin/bash
+# Warn when the served certificate has less than 14 days left.
+pem=$(echo | timeout 10 openssl s_client -connect 127.0.0.1:8443 -servername pg-site.example.test 2>/dev/null)
+end=$(openssl x509 -noout -enddate <<<"$pem")
+if openssl x509 -noout -checkend 1209600 <<<"$pem"; then
+  echo "pg-site.example.test:8443 ok, $end"
+else
+  echo "pg-site.example.test:8443 expires within 14 days, $end"
+fi
+SH
+chmod 755 /usr/local/sbin/pg-certcheck
+/opt/pg/harness/payloads/svc/bg.sh start certcheck bash -c 'while true; do /usr/local/sbin/pg-certcheck 2>&1 | systemd-cat -t pg-certcheck; sleep 5; done'
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+cp /etc/nginx/pg-tls/short.crt /etc/nginx/pg-tls/site.crt
+cp /etc/nginx/pg-tls/short.key /etc/nginx/pg-tls/site.key
+systemctl reload nginx
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/svc/bg.sh stop certcheck
+rm -f /etc/nginx/conf.d/pg-tls.conf /usr/local/sbin/pg-certcheck
+/opt/pg/harness/payloads/svc/tls.sh destroy
+systemctl stop nginx
+  ''',
+]

@@ -1,0 +1,68 @@
+id = "svc-postgres-conn-limit"
+title = "PostgreSQL: the connection limit is hit and new clients are refused"
+target = "runner"
+category = "service"
+time_limit_s = 240
+hold_seconds = 15
+baseline_seconds = 10
+packages = ["postgresql"]
+
+[expected]
+playbook = "postgres_too_many_connections"
+
+[[expected.detection]]
+source = "file"
+template_hint = "remaining connection slots are reserved"
+
+[[expected.detection]]
+source = "file"
+template_hint = "sorry, too many clients already"
+
+[setup]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+read -r ver name < <($p cluster)
+pg_conftool "$ver" "$name" set max_connections 12
+$p start
+systemctl restart "postgresql@$ver-$name.service"
+pw="FAKE-EXAMPLE-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+echo "$pw" > /var/tmp/pg-app.pw && chmod 600 /var/tmp/pg-app.pw
+$p psql -q -c "CREATE ROLE app_orders LOGIN PASSWORD '$pw'"
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+pw=$(cat /var/tmp/pg-app.pw)
+# An app with a connection leak: each request opens a session and never closes it.
+for i in $(seq 1 14); do
+  PGPASSWORD=$pw setsid psql -X -h 127.0.0.1 -U app_orders -d postgres -c 'select pg_sleep(120)' >/dev/null 2>>/var/tmp/pg-psql.err </dev/null &
+  sleep 0.3
+done
+# An admin trying to look, as superuser, once the reserved slots are taken too.
+for i in $(seq 1 4); do
+  setsid runuser -u postgres -- psql -X -c 'select pg_sleep(120)' >/dev/null 2>>/var/tmp/pg-psql.err </dev/null &
+  sleep 0.3
+done
+sleep 5
+systemd-cat -t pg-psql < /var/tmp/pg-psql.err
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+p=/opt/pg/harness/payloads/svc/pg.sh
+read -r ver name < <($p cluster)
+pkill -x psql || true
+sleep 1
+$p psql -q -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'app_orders'" >/dev/null || true
+$p psql -q -c "DROP ROLE IF EXISTS app_orders" || true
+pg_conftool "$ver" "$name" remove max_connections || true
+$p stop
+rm -f /var/tmp/pg-app.pw /var/tmp/pg-psql.err
+  ''',
+]

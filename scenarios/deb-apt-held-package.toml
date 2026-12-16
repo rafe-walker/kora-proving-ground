@@ -1,0 +1,48 @@
+id = "deb-apt-held-package"
+title = "Debian 13: a held package blocks its own upgrade"
+target = "vm-debian"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "apt_held_package"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Held packages were changed and -y was used without --allow-change-held-packages"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "The following packages have been kept back"
+
+[setup]
+steps = [
+  '''
+apt-get update -qq
+/opt/pg/harness/payloads/deb/localrepo.sh pkg pg-app 1.0
+/opt/pg/harness/payloads/deb/localrepo.sh publish
+apt-get install -y -qq pg-app >/dev/null
+apt-mark hold pg-app
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+# A new version arrives while the package is held.
+/opt/pg/harness/payloads/deb/localrepo.sh pkg pg-app 2.0
+/opt/pg/harness/payloads/deb/localrepo.sh publish
+apt-get -y upgrade 2>&1 | systemd-cat -t pg-apt-upgrade || true
+apt-get -y install pg-app=2.0 2>&1 | systemd-cat -t pg-apt-install || true
+apt-mark showhold 2>&1 | systemd-cat -t pg-apt-showhold || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+/opt/pg/harness/payloads/deb/localrepo.sh destroy
+  ''',
+]

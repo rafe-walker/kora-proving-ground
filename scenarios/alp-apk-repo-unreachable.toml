@@ -1,0 +1,36 @@
+id = "alp-apk-repo-unreachable"
+title = "Alpine: apk update fails because the repository mirror is unreachable"
+target = "container-alpine"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "apk_repo_unreachable"
+
+[[expected.detection]]
+source = "file"
+template_hint = "http://192.0.2.40/alpine/v3.25/main"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "192.0.2.40"
+
+[inject]
+steps = [
+  '''
+cp /etc/apk/repositories /var/tmp/pg-repositories.orig
+echo 'http://192.0.2.40/alpine/v3.25/main' > /etc/apk/repositories
+timeout 100 apk update 2>&1 | logger -t pg-apk || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+cp /var/tmp/pg-repositories.orig /etc/apk/repositories
+rm -f /var/tmp/pg-repositories.orig
+timeout 100 apk update 2>&1 | logger -t pg-apk || true
+  ''',
+]

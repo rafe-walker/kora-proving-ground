@@ -1,0 +1,35 @@
+id = "arch-pacman-mirror-unreachable"
+title = "Arch: pacman cannot sync its databases from an unreachable mirror"
+target = "vm-arch"
+category = "service"
+time_limit_s = 240
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "pacman_mirror_unreachable"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "failed retrieving file 'core.db' from 192.0.2.30"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "failed to synchronize all databases"
+
+[inject]
+steps = [
+  '''
+cp /etc/pacman.d/mirrorlist /var/tmp/pg-mirrorlist.orig
+printf 'Server = http://192.0.2.30/archlinux/$repo/os/$arch\n' > /etc/pacman.d/mirrorlist
+pacman -Sy --noconfirm 2>&1 | systemd-cat -t pg-pacman || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+cp /var/tmp/pg-mirrorlist.orig /etc/pacman.d/mirrorlist
+rm -f /var/tmp/pg-mirrorlist.orig /var/lib/pacman/db.lck
+  ''',
+]

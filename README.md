@@ -27,7 +27,7 @@ Kora (the brain, which runs elsewhere) pulls the bundles and scores herself agai
 - `docs/bundle-format.md`: the result bundle format (schema 1).
 - Workflows: `scenarios.yml` (the whole catalogue once a day, a random sample of about 6 every 3 hours, or by hand with a filter), `chaos-nightly.yml` (5 random scenarios), `lint.yml`.
 
-Targets: the runner itself (`ubuntu-24.04`), the arm64 runner (`ubuntu-24.04-arm`), and a full KVM virtual machine (Ubuntu cloud image under qemu).
+Targets: the runner itself (`ubuntu-24.04`), the arm64 runner (`ubuntu-24.04-arm`), a full KVM virtual machine (Ubuntu cloud image under qemu), KVM machines from other distros' cloud images (`vm-debian`, `vm-fedora`, `vm-arch`; `harness/target-vm-distro.sh`), and an Alpine system container with OpenRC (`container-alpine`; `harness/target-container.sh`).
 
 Run one by hand: `gh workflow run scenarios.yml -f scenarios=oom-kill-stress-ng`.
 

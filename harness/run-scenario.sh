@@ -69,8 +69,18 @@ finish() {
   do_repair
   if [[ $collecting -eq 1 ]]; then
     t_run "$PG_REMOTE_HOME/harness/collector.sh stop $PG_REMOTE_OUT"
-    t_fetch "$PG_REMOTE_OUT" "$bundle" || fail collect_failed "could not fetch the bundle from the target"
-    sc scrub "$bundle" || fail collect_failed "could not scrub the bundle"
+    # Fail closed: fetch into a staging dir outside the bundle, scrub it, and only
+    # then move it in. If the scrub fails or the job dies first, nothing unscrubbed
+    # is ever in $bundle (which the workflow uploads even after a failure).
+    stage=$(mktemp -d)
+    mkdir -p "$stage/extra"
+    t_fetch "$PG_REMOTE_OUT" "$stage" || fail collect_failed "could not fetch the bundle from the target"
+    if sc scrub "$stage" && cp -a "$stage/." "$bundle/"; then
+      :
+    else
+      fail scrub_failed "the scrub failed; only truth.json, meta.json and extra/truth-start.json are published"
+    fi
+    rm -rf "$stage"
   fi
   PG_T_BUNDLE=$(now_utc)
   PG_TARGET_INFO=$(t_info 2>/dev/null)

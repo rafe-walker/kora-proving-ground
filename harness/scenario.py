@@ -213,16 +213,26 @@ SCRUB_RULES = [
     ("github-token", re.compile(GH_TOKEN), b"REDACTED-TOKEN"),
     (
         "token-env",
-        re.compile(rb"\b(ACTIONS_[A-Z_]*TOKEN|GITHUB_TOKEN|RUNNER_[A-Z_]*TOKEN)=[^\s\"']+"),
+        re.compile(rb"\b(ACTIONS_[A-Z_]*TOKEN|GITHUB_TOKEN|RUNNER_[A-Z_]*TOKEN)=[^\s\"'\\]+"),
         rb"\1=REDACTED",
     ),
     ("bearer", re.compile(rb"(?i)\b(authorization: *(?:bearer|basic|token)) +[A-Za-z0-9._~+/=-]{8,}"), rb"\1 REDACTED"),
     ("private-ip", re.compile(PRIVATE_V4), b"REDACTED-IP"),
     (
         "hardware-name",
-        re.compile(rb"Hardware name: (?!QEMU)[^\n\"]*"),
+        re.compile(rb"Hardware name: (?!QEMU)[^\n\"\\]*"),
         b"Hardware name: REDACTED (hosted runner)",
     ),
+    ("dmi-line", re.compile(rb"DMI: (?!QEMU)[^\n\"\\]*"), b"DMI: REDACTED (hosted runner)"),
+    # Hyper-V: NIC GUIDs in hv_netvsc lines, any MAC except qemu's 52:54:00:*, the host build string.
+    ("hyperv-guid", re.compile(rb"(?i)\b(hv_netvsc|hv_storvsc|hv_utils|hv_balloon) [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"), rb"\1 REDACTED-GUID"),
+    ("mac", re.compile(rb"(?i)\b(?!52:54:00:)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b"), b"REDACTED-MAC"),
+    ("hyperv-host-build", re.compile(rb"(?i)(Hyper-V:?\s+Host Build:?\s*)[\w.\-]+"), rb"\1REDACTED"),
+    # Runner names and the host name seen before the harness renames the machine.
+    ("runner-name", re.compile(rb"(?i)\b(?:fv-az[0-9a-z-]*|GitHub[ -]Actions[ -]\d+)"), b"REDACTED-RUNNER"),
+    ("runner-name-field", re.compile(rb"(?i)\b(runner[ _]name[:=] *)[^\s\"\\,]+"), rb"\1REDACTED-RUNNER"),
+    ("journal-hostname", re.compile(rb'("_HOSTNAME"\s*:\s*")(?!pg-runner"|pg-vm")[^"\\]*(")'), rb"\1REDACTED-HOST\2"),
+    ("hostname-set", re.compile(rb"(?i)((?:Hostname set to|Set hostname to) <)(?!pg-runner>|pg-vm>)[^>]*(>)"), rb"\1REDACTED-HOST\2"),
     ("workspace-path", re.compile(rb"/home/runner/work/[^/\s\"]+/[^/\s\"]+"), b"/home/runner/work/REPO/REPO"),
     ("runner-agent", re.compile(rb"hosted-compute-agent"), b"runner-agent"),
     ("cloud-kernel", re.compile(rb"(\d+\.\d+\.\d+-\d+)-(?:azure|aws|gcp|gke)\b"), rb"\1-cloud"),

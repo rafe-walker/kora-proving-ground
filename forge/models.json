@@ -1,0 +1,63 @@
+{
+  "schema": "forge-models-1",
+  "source": "Copied from rafe-walker/gguf-runner-smoke at 7382c268f9b4ae1799b8a98a2d8a6d82c6ac23e3 (pins.json and v3/models.json). Change both together.",
+  "llama_cpp": {
+    "aarch64": {
+      "release": "b12904",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12904/llama-b12904-bin-ubuntu-arm64.tar.gz",
+      "sha256": "ddf6def2d34109749b1ed07ace4aa30d714a7171d443227598155b8ed3c8c43e",
+      "dir": "llama-b12904"
+    },
+    "x86_64": {
+      "release": "b12904",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12904/llama-b12904-bin-ubuntu-x64.tar.gz",
+      "sha256": "dfd0b9b20996157d7a783b2bbe54462fdeb6544de0136769f931f05cd1cbfa65",
+      "dir": "llama-b12904"
+    }
+  },
+  "default_models": ["qwen35-4b", "qwen3-coder-reap-25b-a3b"],
+  "models": [
+    {
+      "id": "qwen35-4b",
+      "why": "Small and fast (2.8 GiB, about 36 s per attempt in the smoke registry); thinking switches off with enable_thinking:false (smoke run 46949047818). Small enough to cache.",
+      "repo": "bartowski/Qwen_Qwen3.5-4B-GGUF",
+      "file": "Qwen_Qwen3.5-4B-Q4_K_M.gguf",
+      "revision": "4168f45a16a1290d65a4ec0fa312ae917a4c15d6",
+      "sha256": "13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983",
+      "size_bytes": 3013027808,
+      "cache": true,
+      "sampler": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0},
+      "slots": 4,
+      "slot_ctx": 4096,
+      "n_predict": 1200
+    },
+    {
+      "id": "qwen35-9b",
+      "why": "Optional: the larger dense Qwen3.5, same template and switch.",
+      "repo": "bartowski/Qwen_Qwen3.5-9B-GGUF",
+      "file": "Qwen_Qwen3.5-9B-Q4_K_M.gguf",
+      "revision": "182be2fd6c7bc44887d88a91cb03ff009cc9f549",
+      "sha256": "d784ce9eda1a5a7b51e8f705a9e6310844bf4f173654d115823c775fdea56d43",
+      "size_bytes": 6169341984,
+      "cache": false,
+      "sampler": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0},
+      "slots": 4,
+      "slot_ctx": 4096,
+      "n_predict": 1200
+    },
+    {
+      "id": "qwen3-coder-reap-25b-a3b",
+      "why": "Fast MoE (3B active; 11.8 to 15.3 tok/s x64, smoke lab run 46949273582), fits 4 slots, and is not a reasoning model, so no tokens go to thinking. lfm25-24b-a2b is faster on one sequence but always thinks. Too big to cache (11.3 GiB).",
+      "repo": "bartowski/cerebras_Qwen3-Coder-REAP-25B-A3B-GGUF",
+      "file": "cerebras_Qwen3-Coder-REAP-25B-A3B-Q3_K_XL.gguf",
+      "revision": "c279f99e1b6bd4b4afd300c07d4cb0614c67452b",
+      "sha256": "2fd2517e69893c1118b5a4b980b72b7a4de7470d9a956f0401134f724f50fe15",
+      "size_bytes": 12169118304,
+      "cache": false,
+      "sampler": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0},
+      "slots": 4,
+      "slot_ctx": 4096,
+      "n_predict": 1200
+    }
+  ]
+}

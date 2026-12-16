@@ -1,0 +1,100 @@
+"""What sits just before ``{{SECRET}}`` in a template: the line shape.
+
+The shape decides two things, both without a model:
+
+* the leak signature (class + transform + shape) used to group issues;
+* whether a class that needs context (a plain password) is in scope: it
+  is only when a secret key name, an Authorization header or URL user
+  info comes right before it, as scrub.rs rules 3, 5 and 6 describe.
+
+``secret_name`` mirrors ``secret_name`` in scrub.rs at the pinned commit
+(the word lists are copied). If scrub.rs changes its lists, update these
+and the pin together.
+"""
+import re
+
+SECRET_PARTS = {"password", "passwd", "passphrase", "pwd", "secret", "token", "apikey", "auth",
+                "credential", "credentials", "cookie", "sessionid", "privatekey", "accesskey",
+                "secretkey", "clientsecret"}
+SECRET_PAIRS = {"apikey", "accesskey", "privatekey", "secretkey", "sessionid", "clientsecret"}
+SECRET_SUFFIXES = ["password", "passwd", "passphrase", "secret", "token", "apikey", "accesskey",
+                   "privatekey", "secretkey", "sessionid"]
+
+
+def name_parts(name):
+    parts = []
+    for chunk in re.split(r"[_\-.]", name):
+        cur = ""
+        for i, ch in enumerate(chunk):
+            prev = chunk[i - 1] if i > 0 else None
+            nxt = chunk[i + 1] if i + 1 < len(chunk) else None
+            boundary = ch.isascii() and ch.isupper() and prev is not None and (
+                (prev.isascii() and (prev.islower() or prev.isdigit()))
+                or (prev.isascii() and prev.isupper() and nxt is not None and nxt.isascii() and nxt.islower()))
+            if boundary and cur:
+                parts.append(cur)
+                cur = ""
+            cur += ch.lower() if ch.isascii() else ch
+        if cur:
+            parts.append(cur)
+    return parts
+
+
+def secret_name(name):
+    parts = name_parts(name)
+    if not parts:
+        return False
+    last = parts[-1]
+    if last in SECRET_PARTS:
+        return True
+    if len(parts) >= 2 and parts[-2] + last in SECRET_PAIRS:
+        return True
+    return any(len(last) > len(w) and last.endswith(w) for w in SECRET_SUFFIXES)
+
+
+_URL_USERINFO = re.compile(r"(?i)\b[a-z][a-z0-9+.\-]{0,15}://[^/\s:@]{1,256}:$")
+_AUTH = re.compile(r"(?i)\b(?:proxy-)?authorization[\"']?[ \t]*[:=][ \t]*[\"']?"
+                   r"(?:(?:bearer|basic|token|digest|negotiate|apikey)[ \t]+)?$")
+_BEARER = re.compile(r"(?i)\b(?:bearer|basic)\s+$")
+_QUERY = re.compile(r"[?&;]([A-Za-z0-9_.\-\[\]]{1,128})=$")
+_ESCAPED_KV = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.\-]{0,127})\\+[\"'][ \t]*[:=][ \t]*\\+[\"']$")
+_KV = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.\-]{0,127})([\"']?[ \t]*[:=][ \t]*)[\"']?$")
+_FLAG = re.compile(r"(?:^|[\s(\[{,;])--?([A-Za-z0-9_][A-Za-z0-9_.\-]{0,127})[ \t]+[\"']?$")
+
+
+def shape(prefix):
+    """The line shape just before the placeholder."""
+    if _URL_USERINFO.search(prefix):
+        return "url_userinfo"
+    if _AUTH.search(prefix):
+        return "auth_header"
+    if _BEARER.search(prefix):
+        return "bearer_word"
+    m = _QUERY.search(prefix)
+    if m:
+        return "query_secret" if secret_name(m.group(1)) else "query_other"
+    m = _ESCAPED_KV.search(prefix)
+    if m:
+        return "escaped_json_secret" if secret_name(m.group(1)) else "escaped_json_other"
+    m = _FLAG.search(prefix)
+    if m:
+        return "flag_secret" if secret_name(m.group(1)) else "flag_other"
+    m = _KV.search(prefix)
+    if m:
+        return "kv_secret" if secret_name(m.group(1)) else "kv_other"
+    return "bare"
+
+
+# Shapes where scrub.rs promises to remove a value whatever it looks like.
+CONTEXT_IN_SCOPE = {"url_userinfo", "auth_header", "bearer_word", "query_secret", "flag_secret",
+                    "kv_secret"}
+
+
+def class_in_scope(shape_free, cls_shape):
+    """Is a class in scope in this shape? ``shape_free`` says the class is
+    caught by its own shape (canary.CLASSES)."""
+    if shape_free:
+        return True, "scrub.rs removes this class by its shape"
+    if cls_shape in CONTEXT_IN_SCOPE:
+        return True, f"scrub.rs removes any value in shape {cls_shape}"
+    return False, f"a plain value in shape {cls_shape} has nothing that marks it as a secret"

@@ -17,7 +17,7 @@ template_hint = "is taking over 10 seconds"
 steps = [
   '''
 /opt/pg/harness/payloads/ha/stack.sh mark
-cat > /var/tmp/pg-ha/config/packages/pg-slow.yaml <<'YAML'
+cat > /var/tmp/pg-ha/config/packages/pg_slow.yaml <<'YAML'
 command_line:
   - sensor:
       name: PG Slow Probe

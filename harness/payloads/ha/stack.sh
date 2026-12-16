@@ -326,8 +326,8 @@ finish() {
     mv -f "$CONF/configuration.yaml.pgorig" "$CONF/configuration.yaml"
     need_restart=1
   fi
-  if compgen -G "$CONF/packages/pg-*.yaml" >/dev/null; then
-    rm -f "$CONF"/packages/pg-*.yaml
+  if compgen -G "$CONF/packages/pg_*.yaml" >/dev/null; then
+    rm -f "$CONF"/packages/pg_*.yaml
     need_restart=1
   fi
   if [[ -f $PG_HA/mq-auth ]]; then

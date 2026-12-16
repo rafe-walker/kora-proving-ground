@@ -1,0 +1,19 @@
+value	bits_now	bits_since_boot	meaning
+0x0	-	-	nothing wrong
+0x1	under-voltage	-	under-voltage now
+0x5	under-voltage,currently throttled	-	under-voltage now, throttled now
+0x50005	under-voltage,currently throttled	under-voltage has occurred,throttling has occurred	under-voltage now, throttled now; both have also occurred
+0x50000	-	under-voltage has occurred,throttling has occurred	under-voltage and throttling occurred earlier, fine now
+0x2	arm frequency capped	-	arm frequency capped now
+0x20002	arm frequency capped	arm frequency cap has occurred	arm frequency capped now and has occurred
+0x70007	under-voltage,arm frequency capped,currently throttled	under-voltage has occurred,arm frequency cap has occurred,throttling has occurred	under-voltage, freq cap and throttling, now and before
+0x4	currently throttled	-	throttled now
+0x8	soft temperature limit active	-	soft temperature limit active now
+0x80008	soft temperature limit active	soft temperature limit has occurred	soft temperature limit active now and has occurred
+0x80000	-	soft temperature limit has occurred	soft temperature limit occurred earlier
+0x10000	-	under-voltage has occurred	under-voltage occurred earlier
+0x20000	-	arm frequency cap has occurred	arm frequency cap occurred earlier
+0x40000	-	throttling has occurred	throttling occurred earlier
+0xe0000	-	arm frequency cap has occurred,throttling has occurred,soft temperature limit has occurred	freq cap, throttling and soft limit all occurred earlier
+0xf000f	under-voltage,arm frequency capped,currently throttled,soft temperature limit active	under-voltage has occurred,arm frequency cap has occurred,throttling has occurred,soft temperature limit has occurred	every bit set: now and before
+0x0	-	-	nothing wrong

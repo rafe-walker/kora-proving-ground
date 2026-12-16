@@ -135,9 +135,11 @@ def wait_running(seconds):
 def add_mqtt():
     token = access_token()
     status, flow = http("POST", "/api/config/config_entries/flow", body={"handler": "mqtt", "show_advanced_options": False}, token=token)
+    last_form = flow
     for _ in range(6):
         if status != 200:
             print(f"mqtt flow failed: {status} {flow}", file=sys.stderr)
+            print(f"last form was: {json.dumps(last_form)[:1500]}", file=sys.stderr)
             return 1
         kind = flow.get("type")
         if kind == "create_entry":
@@ -149,6 +151,11 @@ def add_mqtt():
             body = {"next_step_id": flow["menu_options"][0]}
         else:
             body = {"broker": "127.0.0.1", "port": 1883}
+            # Newer forms keep their extra settings in sections; an empty section takes the defaults.
+            for field in flow.get("data_schema") or []:
+                if field.get("type") == "expandable":
+                    body[field["name"]] = {}
+        last_form = flow
         status, flow = http("POST", f"/api/config/config_entries/flow/{flow['flow_id']}", body=body, token=token)
     print(f"mqtt flow did not finish: {flow}", file=sys.stderr)
     return 1

@@ -1,6 +1,6 @@
 external-sources=true
 source-path=SCRIPTDIR
-# Functions run from traps and sourced libraries look unused to shellcheck.
-disable=SC2329,SC2317
 # Client-side expansion into ssh commands and single-quoted remote snippets is intended.
 disable=SC2029,SC2016
+# SC2317/SC2329 (never-invoked functions: traps, sourced libraries) are disabled
+# with targeted "# shellcheck disable=" lines at the function, not globally.

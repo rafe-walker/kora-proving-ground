@@ -1,0 +1,57 @@
+# The fault is an absence: the heartbeat lines simply stop after the injection start.
+id = "timer-stops-firing"
+title = "A systemd timer silently stops firing"
+target = "runner"
+category = "service"
+time_limit_s = 240
+hold_seconds = 40
+baseline_seconds = 15
+
+[expected]
+playbook = "timer-missed"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-tick heartbeat"
+absence = true
+
+[setup]
+steps = [
+  '''
+cat > /etc/systemd/system/pg-tick.service <<'EOF'
+[Unit]
+Description=Proving Ground heartbeat
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -t pg-tick heartbeat
+EOF
+cat > /etc/systemd/system/pg-tick.timer <<'EOF'
+[Timer]
+OnActiveSec=1
+OnUnitActiveSec=3
+AccuracySec=1
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl start pg-tick.timer
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+systemctl stop pg-tick.timer
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+systemctl start pg-tick.timer
+sleep 10
+systemctl stop pg-tick.timer
+rm -f /etc/systemd/system/pg-tick.timer /etc/systemd/system/pg-tick.service
+systemctl daemon-reload
+  ''',
+]

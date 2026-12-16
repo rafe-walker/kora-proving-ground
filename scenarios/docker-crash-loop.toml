@@ -1,0 +1,39 @@
+id = "docker-crash-loop"
+title = "A container crashes and Docker restarts it again and again"
+target = "runner"
+category = "service"
+time_limit_s = 240
+hold_seconds = 40
+baseline_seconds = 10
+
+[expected]
+playbook = "container-crash-loop"
+
+[[expected.detection]]
+source = "docker"
+template_hint = "container die, exitCode=1"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-crashloop: fatal: config missing"
+
+[setup]
+steps = [
+  '''
+/opt/pg/harness/payloads/docker-image.sh
+  ''',
+]
+
+[inject]
+steps = [
+  '''
+docker run -d --name pg-crashloop --restart=always --log-driver=journald "$(cat /var/tmp/pg-docker-image)" sh -c 'echo "pg-crashloop: fatal: config missing" >&2; exit 1'
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+docker rm -f pg-crashloop || true
+  ''',
+]

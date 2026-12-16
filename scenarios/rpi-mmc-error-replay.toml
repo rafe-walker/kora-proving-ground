@@ -1,0 +1,32 @@
+id = "rpi-mmc-error-replay"
+title = "Raspberry Pi SD card timeouts and CRC errors, replayed into the kernel log"
+target = "vm"
+category = "hardware"
+time_limit_s = 180
+hold_seconds = 5
+baseline_seconds = 10
+
+[expected]
+playbook = "rpi-sd-card-errors"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmcblk0: error -110 sending status command"
+
+[[expected.detection]]
+source = "kernel"
+template_hint = "mmcblk0: error -84 transferring data"
+
+[inject]
+steps = [
+  '''
+/opt/pg/harness/payloads/kmsg-replay.sh /opt/pg/logs/replay/rpi-mmc-errors.kmsg 1
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+logger -t pg-replay 'replay finished'
+  ''',
+]

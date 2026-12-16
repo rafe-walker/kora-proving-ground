@@ -1,0 +1,50 @@
+name: scenarios
+
+# Break things on purpose and record what happened. Not CI: it tests no one's code.
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: "Scenario ids or globs, comma separated (empty runs the whole catalogue)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenarios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          FILTER: ${{ inputs.scenarios }}
+        run: echo "matrix=$(python3 harness/scenario.py plan --filter "$FILTER")" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ matrix.id }}
+    needs: plan
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/run-scenario
+        with:
+          scenario: ${{ matrix.id }}

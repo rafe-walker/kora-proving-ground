@@ -1,0 +1,36 @@
+id = "clock-skew"
+title = "The clock jumps two hours and NTP is stopped"
+target = "vm"
+category = "network"
+time_limit_s = 240
+hold_seconds = 20
+baseline_seconds = 10
+
+[expected]
+playbook = "clock-drift"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Clock change detected. Flushing caches."
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Time jumped backwards, rotating."
+
+[inject]
+steps = [
+  '''
+systemctl stop systemd-timesyncd
+echo 7200 > /var/tmp/pg-skew
+date -u -s "@$(( $(date +%s) + 7200 ))"
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+date -u -s "@$(( $(date +%s) - $(cat /var/tmp/pg-skew) ))"
+systemctl start systemd-timesyncd
+logger -t pg-clock 'clock put back'
+  ''',
+]

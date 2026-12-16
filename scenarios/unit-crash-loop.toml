@@ -1,0 +1,45 @@
+id = "unit-crash-loop"
+title = "A systemd unit crashes and restarts in a loop"
+target = "runner"
+category = "service"
+time_limit_s = 200
+hold_seconds = 30
+baseline_seconds = 10
+
+[expected]
+playbook = "unit-crash-loop"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-crashloop.service: Main process exited, code=exited, status=3/n/a"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "pg-crashloop.service: Scheduled restart job"
+
+[inject]
+steps = [
+  '''
+cat > /etc/systemd/system/pg-crashloop.service <<'EOF'
+[Unit]
+Description=Proving Ground crash loop
+StartLimitIntervalSec=0
+[Service]
+ExecStart=/bin/sh -c 'echo "pg-crashloop: fatal: cannot open /etc/pg/app.conf" >&2; exit 3'
+Restart=always
+RestartSec=1
+EOF
+systemctl daemon-reload
+systemctl start pg-crashloop.service
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+systemctl stop pg-crashloop.service || true
+rm -f /etc/systemd/system/pg-crashloop.service
+systemctl daemon-reload
+systemctl reset-failed pg-crashloop.service 2>/dev/null || true
+  ''',
+]

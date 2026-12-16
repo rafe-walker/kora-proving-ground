@@ -1,0 +1,29 @@
+name: lint
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck harness/*.sh harness/payloads/*.sh logs/hostile/*.sh
+      - name: Python compiles
+        run: python3 -m py_compile harness/scenario.py harness/metrics.py logs/hostile/gen.py
+      - name: Catalogue check
+        run: python3 harness/scenario.py check
+      - name: Every workflow action is pinned by sha
+        run: |
+          if grep -RhE '^\s*-?\s*uses:' .github | grep -v '\./' | grep -vE '@[0-9a-f]{40}( |$)'; then
+            echo "unpinned action found" >&2
+            exit 1
+          fi

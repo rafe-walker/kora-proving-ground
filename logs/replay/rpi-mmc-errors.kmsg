@@ -1,0 +1,15 @@
+# Raspberry Pi SD card trouble, in the kernel's real message formats. Synthetic: no serials.
+# Format per line: <syslog level>message
+<3>mmc0: Timeout waiting for hardware interrupt.
+<4>mmc0: Got data interrupt 0x00000002 even though no data operation was in progress.
+<3>mmcblk0: error -110 sending status command, retrying
+<3>mmcblk0: error -110 sending status command, retrying
+<3>mmcblk0: error -84 transferring data, sector 2381824, nr 8, cmd response 0x900, card status 0x0
+<4>mmcblk0: retrying using single block read
+<3>blk_update_request: I/O error, dev mmcblk0, sector 2381824 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 0
+<3>mmc0: Card stuck in programming state! mmc_do_erase
+<3>mmcblk0: error -110 sending stop command, original cmd response 0x900, card status 0xc00
+<3>EXT4-fs error (device mmcblk0p2): ext4_find_entry:1455: inode #131073: comm pg-sim: reading directory lblock 0
+<2>EXT4-fs (mmcblk0p2): Remounting filesystem read-only
+<4>usb 1-1.2: over-current change #1
+<4>usb 1-1.2: USB disconnect, device number 4

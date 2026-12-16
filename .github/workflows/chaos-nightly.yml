@@ -1,0 +1,50 @@
+name: chaos-nightly
+
+# Chaos roulette: five scenarios picked at random from the catalogue.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "How many scenarios to pick"
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaos-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          COUNT: ${{ inputs.count || '5' }}
+        run: echo "matrix=$(python3 harness/scenario.py plan --random "$COUNT")" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ matrix.id }}
+    needs: plan
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/run-scenario
+        with:
+          scenario: ${{ matrix.id }}

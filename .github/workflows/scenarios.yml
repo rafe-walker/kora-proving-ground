@@ -2,6 +2,8 @@ name: scenarios
 
 # Break things on purpose and record what happened. Not CI: it tests no one's code.
 on:
+  push:
+    branches: [v1-scenarios]
   schedule:
     - cron: "17 */3 * * *"
   workflow_dispatch:
@@ -30,7 +32,7 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
-          FILTER: ${{ inputs.scenarios }}
+          FILTER: ${{ inputs.scenarios || (github.event_name == 'push' && 'oom-kill-stress-ng,dm-flakey-ext4-errors,hostile-fake-secrets') || '' }}
         run: echo "matrix=$(python3 harness/scenario.py plan --filter "$FILTER")" >> "$GITHUB_OUTPUT"
 
   run:

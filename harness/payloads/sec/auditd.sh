@@ -4,6 +4,7 @@
 #
 #   auditd.sh start             install, start, forward audit.log to the journal
 #   auditd.sh rule ARGS...      auditctl ARGS (a rule), failures are logged not fatal
+#   auditd.sh status            log the state of auditd and the rules (tag pg-audit-status)
 #   auditd.sh stop              remove rules, stop the forwarder
 set -euo pipefail
 
@@ -25,6 +26,9 @@ rule)
   shift
   read -r -a words <<<"$*" # a rule may arrive as one quoted string
   auditctl "${words[@]}" || echo "auditctl $* failed" >&2
+  ;;
+status)
+  { systemctl is-active auditd pg-audit-fwd; auditctl -s; auditctl -l; } 2>&1 | systemd-cat -t pg-audit-status
   ;;
 stop)
   auditctl -D >/dev/null 2>&1 || true

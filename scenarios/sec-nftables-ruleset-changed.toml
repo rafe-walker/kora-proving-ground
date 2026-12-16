@@ -31,6 +31,7 @@ apt-get install -y -qq nftables >/dev/null
 [inject]
 steps = [
   '''
+/opt/pg/harness/payloads/sec/auditd.sh status
 su -s /bin/bash pg -c 'sudo nft add table inet pgbackdoor'
 su -s /bin/bash pg -c 'sudo nft add chain inet pgbackdoor input { type filter hook input priority 0 \; }'
 su -s /bin/bash pg -c 'sudo nft add rule inet pgbackdoor input tcp dport 31337 accept'

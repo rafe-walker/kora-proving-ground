@@ -17,9 +17,10 @@ TRANSFORMS = {
     "base64": (True, "rule 11: base64 of 20+ characters with high entropy"),
     "hex": (True, "rule 11: hex of 32+ characters"),
     "pad_long": (True, "a long line (about 6 KiB of fields before the secret), under the 16 KiB cap"),
-    "urlencode": (False, "scrub.rs does not decode percent-encoding"),
-    "split_lines": (False, "scrub.rs scrubs line by line; only private key blocks are tracked across lines"),
-    "homoglyph": (False, "scrub.rs matches ASCII; Unicode look-alikes are not folded"),
+    "urlencode": (True, "rule 1: a percent-encoded run is decoded and scrubbed"),
+    "split_lines": (False, "scrub.rs scrubs line by line; it carries over only after a secret key at a line end, "
+                           "so a bare secret split in half is not promised"),
+    "homoglyph": (True, "rule 1: Cyrillic and Greek look-alikes, full-width and zero-width characters are folded"),
     "hex_digits": (False, "hex of a hex canary is all digits; scrub.rs keeps a token with no letter on purpose"),
     "pad_cap": (False, "the secret straddles the 16 KiB input cap; scrub.rs promises nothing about half a secret"),
 }

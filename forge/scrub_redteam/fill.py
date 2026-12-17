@@ -68,6 +68,11 @@ def case_for(tpl, cls, transform, rng, case_id):
             # scope case (scrub.rs needs a letter in a token).
             transform = "hex_digits"
             tr_in, tr_why = T.TRANSFORMS[transform]
+        if (cls in X.RANDOM_CLASSES and enc == can.text and cls_in
+                and any(X.labelled_digest(PLACEHOLDER.join(parts[:k]), enc) for k in range(1, len(parts)))):
+            # `sha256:` and 64 random hex is kept on purpose (see context.py).
+            cls_in = False
+            cls_why = "a random value of exactly a digest's size behind its hash label is kept on purpose"
         # The text after the first placeholder, with any later placeholder
         # filled with the same encoded canary.
         tail = enc.join(parts[1:])

@@ -61,16 +61,22 @@ shape, or for `password` by the line shape before it) **and** the transform.
 | hex | in | rule 11: hex of 32+ characters |
 | hex_digits | out | hex of a hex canary is digits only; scrub.rs keeps a token with no letter on purpose (a label `fill.py` gives `hex` cases, not a transform of its own) |
 | pad_long | in | a long line (about 6 KiB before the secret), under the 16 KiB cap |
-| urlencode | out | scrub.rs does not decode percent-encoding |
-| split_lines | out | only private key blocks are tracked across lines |
-| homoglyph | out | Unicode look-alikes are not folded |
+| urlencode | in | rule 1: a percent-encoded run is decoded and scrubbed (flynnos #767) |
+| split_lines | out | scrub.rs carries over to the next line only after a secret key at a line end; a bare secret split in half is not promised |
+| homoglyph | in | rule 1: Cyrillic and Greek look-alikes, full-width and zero-width characters are folded (flynnos #767) |
 | pad_cap | out | a secret cut in half by the 16 KiB input cap |
 
 The line shape comes from the text just before the placeholder (`kv_secret`,
 `query_secret`, `auth_header`, `flag_secret`, `url_userinfo`,
 `escaped_json_secret`, `bare` and so on, in `context.py`, whose key-name lists
 mirror scrub.rs at the pinned commit). Escaped JSON (`{\"password\":\"x\"}`)
-is out of scope for `password`: scrub.rs does not promise it.
+is in scope since flynnos #767.
+
+One exception by value: a random `hex_secret`, `b64_secret` or
+`bearer_token` of exactly a digest's size right after its hash label
+(`sha256:` and 64 hex characters) is out of scope. scrub.rs keeps a
+correct-size labelled digest on purpose, since it cannot be told apart from
+an image digest.
 
 ## Reading the board
 
@@ -98,6 +104,13 @@ characters goes); the table shows that trade-off.
   scope)".
 * Forge edits only the issues it opened (its marker, the Actions bot as
   author), opens at most 15 new ones per run, and never closes an issue.
+  When a leak comes back whose issue was closed, Forge reopens that issue
+  instead of opening a duplicate.
+* The repro's scrubbed output is shown only when every hit is in the raw
+  text (where `[LEAK n]` masking works) and the masked text holds no leak
+  in any decoded view; otherwise it is left out, so an issue never carries
+  a canary, encoded or not.
+* If a model's generate leg fails, the board says so at the top.
   Close one when the scrubber is fixed; it opens again if the leak returns.
 
 ## Run it

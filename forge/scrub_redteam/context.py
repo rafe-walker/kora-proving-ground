@@ -86,8 +86,29 @@ def shape(prefix):
 
 
 # Shapes where scrub.rs promises to remove a value whatever it looks like.
+# Escaped JSON (`{\"password\":\"x\"}`) is promised since flynnos #767.
 CONTEXT_IN_SCOPE = {"url_userinfo", "auth_header", "bearer_word", "query_secret", "flag_secret",
-                    "kv_secret"}
+                    "kv_secret", "escaped_json_secret"}
+
+# A hash label and its digest size in bytes. scrub.rs keeps a token right
+# after one only when it has exactly that size (hex, or base64 with or
+# without padding) and does not decode to text: an image digest and a
+# random secret of that size cannot be told apart.
+_DIGEST_LABEL = re.compile(r"(?i)(sha512|sha384|sha256|sha224|sha1|md5)[:=]$")
+DIGEST_BYTES = {"sha512": 64, "sha384": 48, "sha256": 32, "sha224": 28, "sha1": 20, "md5": 16}
+# Classes whose value is random bytes, so a digest-sized one is kept.
+RANDOM_CLASSES = {"hex_secret", "b64_secret", "bearer_token"}
+
+
+def labelled_digest(prefix, value):
+    """Is ``value`` right after a hash label, with that digest's size?"""
+    m = _DIGEST_LABEL.search(prefix)
+    if not m:
+        return False
+    n = DIGEST_BYTES[m.group(1).lower()]
+    if re.fullmatch(r"[0-9a-fA-F]+", value):
+        return len(value) == 2 * n
+    return len(value.rstrip("=")) == -(-n * 4 // 3)
 
 
 def class_in_scope(shape_free, cls_shape):

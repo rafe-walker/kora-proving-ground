@@ -151,7 +151,15 @@ jobs:
           test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
           rustup toolchain install "$RUST" --profile minimal --no-self-update
           cargo "+$RUST" build --release --locked --manifest-path forge/scrubber/Cargo.toml
-          printf 'Authorization: Bearer abcdefghijklmnop0123456789\n' | forge/scrubber/target/release/forge-scrub
+          # Smoke test: the filter must redact a known secret shape, or every
+          # verdict below would be meaningless.
+          tok=abcdefghijklmnop0123456789
+          out="$(printf 'Authorization: Bearer %s\n' "$tok" | forge/scrubber/target/release/forge-scrub)"
+          echo "smoke: $out"
+          if [[ "$out" != *"<secret>"* || "$out" == *"$tok"* ]]; then
+            echo "smoke: forge-scrub did not redact the bearer token" >&2
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: forge-gen-*
@@ -171,6 +179,8 @@ jobs:
         env:
           RUN_ID: ${{ github.run_id }}
           FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+          PLAN_MATRIX: ${{ needs.plan.outputs.matrix }}
+          GENERATE_RESULT: ${{ needs.generate.result }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -184,6 +194,7 @@ jobs:
               --cases forge-out/cases.jsonl --cases-meta forge-out/cases.meta.json \
               --benign-hand forge/scrub_redteam/benign.tsv --benign-model "${benign[@]}" \
               --gen-meta "${meta[@]}" --run-id "$RUN_ID" --flynnos-commit "$FLYNNOS_COMMIT" \
+              --plan-matrix "$PLAN_MATRIX" --generate-result "$GENERATE_RESULT" \
               --out forge-out
           cat forge-out/scoreboard.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

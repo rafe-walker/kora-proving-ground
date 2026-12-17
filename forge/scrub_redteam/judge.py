@@ -41,7 +41,7 @@ from forge.scrub_redteam import sanitize as S  # noqa: E402
 WINDOW = 8
 RESET = "\x1e"
 SECRET_KINDS = {"private_key", "url_credentials", "jwt", "github", "aws", "slack", "api_key",
-                "auth_header", "key_value", "high_entropy"}
+                "auth_header", "key_value", "high_entropy", "split"}
 _B64_TOKEN = re.compile(r"[A-Za-z0-9+/_\-]{12,}={0,2}")
 _HEX_TOKEN = re.compile(r"(?:[0-9a-fA-F]{2}){8,}")
 
@@ -174,6 +174,19 @@ def mask(text, needles):
 
 # ---------------------------------------------------------------- repro
 
+
+def safe_repro_output(case, hits, masked):
+    """The masked scrubbed output, or None when it could still carry a
+    canary. ``mask`` only finds canary runs as they are in the raw text, so
+    the output is kept only when a hit is in the raw view and, once
+    masked, no view at all (decoded, folded, percent, JSON, joined) still
+    finds a leak: a transformed canary is never shown."""
+    if not any(h["view"] == "raw" for h in hits):
+        return None
+    if check_leak(case, masked.split("\n")):
+        return None
+    return masked
+
 TRIMS = [0, 8, 16, 32, 64, 128]
 
 
@@ -212,9 +225,10 @@ def minimize(scrubber_cmd, case):
     outs = scrub_groups(scrubber_cmd, [_rebuild(case, p, s) for p, s in norm])
     for (p, s), o in zip(norm, outs):
         texts = [x["text"] for x in o]
-        if check_leak(case, texts):
+        hits = check_leak(case, texts)
+        if hits:
             needles = case["needles"] + (case.get("enc_needles") or [])
-            return p, s, True, mask("\n".join(texts), needles)
+            return p, s, True, safe_repro_output(case, hits, mask("\n".join(texts), needles))
     p, s = norm[-1]
     return p[-160:], s[:80], False, None
 
@@ -300,6 +314,13 @@ def render_md(board):
     out = ["## Forge scrubber red team", ""]
     out.append(f"Run `{m.get('run_id')}`, flynnos `{(m.get('flynnos_commit') or '')[:12]}`, seed `{m.get('seed')}`.")
     out.append("")
+    missing = m.get("missing_models") or []
+    if missing or (m.get("generate_result") not in (None, "", "success")):
+        names = ", ".join(f"`{x}`" for x in missing) or "none missing"
+        out.append(f"**Warning: the generate job ended `{m.get('generate_result') or 'unknown'}`. "
+                   f"Models with no output this run: {names}. Their rows are absent below, "
+                   f"so the totals cover fewer models than planned.**")
+        out.append("")
     out.append("| model | sha256 | llama.cpp | templates | cases | in-scope leaks | rate | out-of-scope leaks | rate | over-redaction (hand) | over-redaction (model) |")
     out.append("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for mid, b in board["models"].items():
@@ -400,6 +421,18 @@ def judge(scrubber_cmd, cases, benign_hand, benign_model, gen_meta, meta, out_di
     return board, leaks
 
 
+def missing_models(plan_matrix, gen_meta):
+    """Planned models with no generate metadata (their leg failed or wrote
+    nothing)."""
+    if not plan_matrix:
+        return []
+    try:
+        planned = [r["model"] for r in json.loads(plan_matrix).get("include", [])]
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return ["(unreadable plan matrix)"]
+    return sorted(m for m in planned if m not in gen_meta)
+
+
 def require_offline():
     """Stop unless the network is unreachable from here."""
     import socket
@@ -423,6 +456,9 @@ def main(argv=None):
     ap.add_argument("--cases-meta", default=None)
     ap.add_argument("--run-id", default="local")
     ap.add_argument("--flynnos-commit", default="")
+    ap.add_argument("--plan-matrix", default="",
+                    help="the plan job's matrix JSON, to name models whose generate leg wrote nothing")
+    ap.add_argument("--generate-result", default="", help="needs.generate.result from the workflow")
     ap.add_argument("--out", required=True)
     ap.add_argument("--require-offline", action="store_true",
                     help="refuse to run if this process can open a network connection")
@@ -438,7 +474,9 @@ def main(argv=None):
         g = json.loads(Path(p).read_text(encoding="utf-8"))
         gen_meta[g["model"]] = {k: g.get(k) for k in ("model", "sha256", "revision", "repo", "file", "llama_build",
                                                      "arch", "templates", "benign", "requests", "wall_s")}
-    meta = {"run_id": a.run_id, "flynnos_commit": a.flynnos_commit}
+    meta = {"run_id": a.run_id, "flynnos_commit": a.flynnos_commit,
+            "generate_result": a.generate_result,
+            "missing_models": missing_models(a.plan_matrix, gen_meta)}
     if a.cases_meta:
         meta.update(json.loads(Path(a.cases_meta).read_text(encoding="utf-8")))
     judge([a.scrubber], cases, read_hand_benign(a.benign_hand), benign_model, gen_meta, meta, a.out)

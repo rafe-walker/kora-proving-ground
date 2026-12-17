@@ -10,6 +10,9 @@ Rules it keeps:
 * It only edits issues it opened: labelled ``forge``, opened by the
   Actions bot, and carrying its own signature marker. It never closes an
   issue and never touches any other.
+* A leak whose issue was closed (fixed, or closed without a fix) reopens
+  that issue instead of filing a new one, so one signature keeps one issue.
+* Each edit also sets the title, so an old title is brought up to date.
 * Issue text has no canary in it (the repro says how to make a fresh one),
   and every piece of model text is privacy-normalised, escaped and capped
   (sanitize.py), inside a code fence.
@@ -45,11 +48,28 @@ def gh(args, input_text=None):
     return res.stdout
 
 
-def own_open_issues(repo):
-    out = gh(["issue", "list", "--repo", repo, "--label", "forge", "--state", "open", "--limit", "500",
-              "--json", "number,title,body,author"])
+def own_issues(repo):
+    """Forge's own issues, open and closed."""
+    out = gh(["issue", "list", "--repo", repo, "--label", "forge", "--state", "all", "--limit", "1000",
+              "--json", "number,title,body,author,state"])
     rows = json.loads(out or "[]")
     return [r for r in rows if ((r.get("author") or {}).get("login") or "") in BOTS]
+
+
+def index_by_mark(issues):
+    """Marker line -> issue. An open issue wins over a closed one with the
+    same marker, and a newer issue over an older one."""
+    by_mark = {}
+    order = sorted(issues, key=lambda r: ((r.get("state") or "").upper() == "OPEN", r.get("number") or 0))
+    for r in order:
+        for line in (r.get("body") or "").splitlines()[:3]:
+            if line.startswith("<!-- forge-"):
+                by_mark[line] = r
+    return by_mark
+
+
+def is_closed(issue):
+    return (issue.get("state") or "").upper() == "CLOSED"
 
 
 def leak_body(e, meta, run_url, first_seen):
@@ -101,7 +121,7 @@ def leak_body(e, meta, run_url, first_seen):
         "```",
         "",
         "Forge edits this issue each night while the leak is still found; it never closes it. "
-        "Close it when the scrubber is fixed; a new issue opens if the leak comes back.",
+        "Close it when the scrubber is fixed; Forge reopens it if the leak comes back.",
     ]
     return "\n".join(lines)[:BODY_CAP]
 
@@ -136,18 +156,14 @@ def publish(leaks_doc, repo, run_url, dry_run=False, max_new=15):
     in_scope = [e for e in leaks if e["in_scope"]]
     gaps = [e for e in leaks if not e["in_scope"]]
     actions = []
-    existing = [] if dry_run else own_open_issues(repo)
+    existing = [] if dry_run else own_issues(repo)
     if not dry_run:
         have = {lab["name"] for lab in json.loads(gh(["label", "list", "--repo", repo, "--limit", "200",
                                                          "--json", "name"]) or "[]")}
         for name, (color, desc) in LABELS.items():
             if name not in have:
                 gh(["label", "create", name, "--repo", repo, "--color", color, "--description", desc])
-    by_mark = {}
-    for r in existing:
-        for line in (r.get("body") or "").splitlines()[:3]:
-            if line.startswith("<!-- forge-"):
-                by_mark[line] = r
+    by_mark = index_by_mark(existing)
     new = 0
     for e in in_scope:
         mark = sig_mark(e["signature"])
@@ -155,9 +171,15 @@ def publish(leaks_doc, repo, run_url, dry_run=False, max_new=15):
         title = f"Forge: scrubber leak, {S.plain_word(e['class'])} via {S.plain_word(e['transform'])} in {S.plain_word(e['shape'])}"
         if old:
             body = leak_body(e, meta, run_url, first_seen_of(old.get("body"), meta.get("run_id")))
+            if is_closed(old):
+                actions.append(("reopen", old["number"], title))
+                if not dry_run:
+                    gh(["issue", "reopen", str(old["number"]), "--repo", repo, "--comment",
+                        f"Forge found this leak again in {run_url}."])
             actions.append(("edit", old["number"], title))
             if not dry_run:
-                gh(["issue", "edit", str(old["number"]), "--repo", repo, "--body-file", "-"], input_text=body)
+                gh(["issue", "edit", str(old["number"]), "--repo", repo, "--title", title, "--body-file", "-"],
+                   input_text=body)
         elif new < max_new:
             body = leak_body(e, meta, run_url, str(meta.get("run_id")))
             new += 1
@@ -170,7 +192,11 @@ def publish(leaks_doc, repo, run_url, dry_run=False, max_new=15):
             actions.append(("skipped (max new issues this run)", None, title))
     body = gaps_body(gaps, meta, run_url)
     old = by_mark.get(GAPS_MARK)
-    if old:
+    if old and is_closed(old) and gaps:
+        actions.append(("reopen", old["number"], GAPS_TITLE))
+        if not dry_run:
+            gh(["issue", "reopen", str(old["number"]), "--repo", repo])
+    if old and (gaps or not is_closed(old)):
         actions.append(("edit", old["number"], GAPS_TITLE))
         if not dry_run:
             gh(["issue", "edit", str(old["number"]), "--repo", repo, "--body-file", "-"], input_text=body)

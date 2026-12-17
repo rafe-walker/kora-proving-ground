@@ -10,7 +10,8 @@ set -euo pipefail
 
 case ${1:?usage: auditd.sh start|rule|stop} in
 start)
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq auditd >/dev/null
+  # cloud-init or apt timers may still hold the dpkg lock on a fresh VM.
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o DPkg::Lock::Timeout=300 auditd >/dev/null
   systemctl start auditd
   for _ in $(seq 1 20); do
     [[ -e /var/log/audit/audit.log ]] && break

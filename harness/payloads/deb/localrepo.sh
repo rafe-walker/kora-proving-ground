@@ -36,7 +36,7 @@ pkg)
   ;;
 publish)
   mode=${2:-file}
-  command -v apt-ftparchive >/dev/null || apt-get install -y -qq apt-utils >/dev/null
+  command -v apt-ftparchive >/dev/null || apt-get install -y -qq -o DPkg::Lock::Timeout=300 apt-utils >/dev/null
   (cd "$repo" && apt-ftparchive packages . >Packages && apt-ftparchive release . >Release)
   if [[ $mode == http ]]; then
     port=${3:?port}

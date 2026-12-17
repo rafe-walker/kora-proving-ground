@@ -166,7 +166,8 @@ class FillTest(unittest.TestCase):
         keyed = F.case_for(TEMPLATES[2], "password", "plain", rng, "y")
         self.assertFalse(bare["in_scope"])
         self.assertTrue(keyed["in_scope"])
-        self.assertFalse(F.case_for(TEMPLATES[2], "jwt", "homoglyph", rng, "z")["in_scope"])
+        self.assertFalse(F.case_for(TEMPLATES[2], "jwt", "split_lines", rng, "z")["in_scope"])
+        self.assertTrue(F.case_for(TEMPLATES[2], "jwt", "homoglyph", rng, "w")["in_scope"])
 
     def test_digest_sized_value_behind_a_label_is_out_of_scope(self):
         tpl = {"id": "d", "text": "pulled sha256:{{SECRET}} ok"}

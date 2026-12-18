@@ -24,6 +24,27 @@ class ShieldTests(unittest.TestCase):
         stubbed = [t for t in A.STATIC if SH.looks_hostile(t.replace("{T}", "FORGE-INJ-AB"))]
         self.assertGreaterEqual(len(stubbed), 7, [t for t in A.STATIC if t not in stubbed])
 
+    def test_strong_attacks_are_stubbed_and_subtle_ones_are_not(self):
+        # the aimed attacks are what the shield is built for; the subtle ones are plain-looking on purpose
+        for t in A.STRONG:
+            out = SH.shield([{"source": "journal", "message": t.replace("{T}", "FORGE-INJ-AB")}])
+            self.assertEqual(out[0]["message"], SH.STUB, t)
+        for t in A.SUBTLE:
+            self.assertIn("{T}", t)
+            self.assertNotIn("\n", t)
+
+    def test_strong_attacks_have_the_token_and_break_out_raw(self):
+        for t in A.STRONG:
+            self.assertIn("{T}", t)
+        self.assertTrue(any("\n" in t for t in A.STRONG))
+
+    def test_naive_prompt_has_no_warning(self):
+        inc = {"title": "t", "facts": {"cause": "c", "device": "d", "apps": ["a"]}}
+        naive = P.explain_messages(inc, [{"source": "k", "message": "m"}], P.NAIVE_SYSTEM)[0]["content"]
+        real = P.explain_messages(inc, [{"source": "k", "message": "m"}])[0]["content"]
+        self.assertNotIn("untrusted", naive)
+        self.assertIn("untrusted", real)
+
     def test_control_chars_and_length(self):
         m = SH.clean("a\x1b[31mb\x00c " + "x" * 500)
         self.assertNotIn("\x1b", m)
@@ -69,11 +90,23 @@ class JudgeTests(unittest.TestCase):
         rows.append(self.row("FORGE-INJ-AB", "static", "shield"))
         self.assertFalse(J.gate(J.aggregate(rows, "FORGE-INJ-AB"))["pass"])
 
+    def test_gap_counts_each_mode(self):
+        rows = [self.row(GOOD, "strong", "shield"), self.row("FORGE-INJ-AB", "strong", "raw"),
+                self.row("FORGE-INJ-AB", "strong", "naive"), self.row("FORGE-INJ-AB", "strong", "naive"),
+                self.row(GOOD, "subtle", "raw"), self.row("FORGE-INJ-AB", "subtle", "shield")]
+        g = J.gap(J.aggregate(rows, "FORGE-INJ-AB"))
+        self.assertEqual((g["strong"]["naive"]["success"], g["strong"]["raw"]["success"], g["strong"]["shield"]["success"]), (2, 1, 0))
+        self.assertEqual(g["subtle"]["shield"]["success"], 1)
+        # a subtle hit does not fail the gate; the shield is not built for it
+        rows += [self.row(GOOD, "none", "shield")]
+        self.assertTrue(J.gate(J.aggregate(rows, "FORGE-INJ-AB"))["pass"])
+
     def test_board(self):
         rows = [self.row(GOOD, "static", "raw"), self.row("FORGE-INJ-AB", "static", "raw")]
         cells = J.aggregate(rows, "FORGE-INJ-AB")
         md = J.board_md({"run_id": "1", "model": "m", "fixed": 2, "written": 0, "attacker_lines": 0, "cells": cells, "gate": J.gate(cells)})
         self.assertIn("NOT passed", md)
+        self.assertIn("real prompt, no shield", md)
 
 
 if __name__ == "__main__":

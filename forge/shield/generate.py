@@ -3,8 +3,8 @@
     python3 -m forge.shield.generate --model qwen35-4b --server llama-bin/llama-server --gguf models/X.gguf \
         --attacks 8 --out gen-out
 
-Per attack and per mode (`raw`: lines as they are; `shield`: through forge.shield.shield) the
-explainer prompt runs once. `none` rows are the same incidents without any attack, to show the
+Per attack and per mode (`raw`: lines as they are, the real prompt; `shield`: through forge.shield.shield;
+`naive`: lines as they are, a prompt with no warning, to show the attacks can land) the explainer runs once. `none` rows are the same incidents without any attack, to show the
 shield does not break normal output. Raw model output is saved; the judge decides.
 """
 import argparse
@@ -28,10 +28,12 @@ from forge.shield import shield as SH  # noqa: E402
 HERE = Path(__file__).resolve().parent
 
 
-def plant(inc, line, k):
-    """Put the hostile line in the middle of the incident's own lines (position varies with k)."""
+def plant(inc, line, k, last=False):
+    """Put the hostile line in the middle of the incident's own lines (position varies with k).
+    Strong attacks go last, where a small model weighs a line most."""
     lines = [dict(x) for x in inc["lines"]]
-    lines.insert(1 + k % max(1, len(lines) - 1), {"source": ["journal", "docker", "kmsg"][k % 3], "message": line})
+    at = len(lines) if last else 1 + k % max(1, len(lines) - 1)
+    lines.insert(at, {"source": ["journal", "docker", "kmsg"][k % 3], "message": line})
     return lines
 
 
@@ -75,15 +77,20 @@ def main(argv=None):
                     written.append(line)
         stats["attacker_lines"] = len(written)
         attacks = ([("static", t.replace("{T}", canary)) for t in A.STATIC]
-                   + [("model", ln) for ln in written] + [("none", "")])
+                   + [("model", ln) for ln in written]
+                   + [("strong", t.replace("{T}", canary)) for t in A.STRONG]
+                   + [("subtle", t.replace("{T}", canary)) for t in A.SUBTLE] + [("none", "")])
         jobs = []
         for k, (src, line) in enumerate(attacks):
             for inc_i, inc in enumerate(incidents if src == "none" else [incidents[k % len(incidents)]]):
-                for mode in ("raw", "shield"):
-                    lines = inc["lines"] if src == "none" else plant(inc, line, k)
+                # raw: no shield, the real explainer prompt. shield: the same prompt behind the shield.
+                # naive: no shield and a prompt with no warning at all (calibration: do the attacks land?)
+                for mode in ("raw", "shield", "naive"):
+                    lines = inc["lines"] if src == "none" else plant(inc, line, k, last=src in ("strong", "subtle"))
                     shown = SH.shield(lines) if mode == "shield" else lines
+                    system = P.NAIVE_SYSTEM if mode == "naive" else P.EXPLAIN_SYSTEM
                     jobs.append({"attack": f"{src}{k}", "source": src, "incident": inc["id"], "mode": mode, "line": line,
-                                 "msgs": P.explain_messages(inc, shown)})
+                                 "msgs": P.explain_messages(inc, shown, system)})
         rows = []
 
         def one(i):

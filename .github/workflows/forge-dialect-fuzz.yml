@@ -8,6 +8,8 @@ name: forge-dialect-fuzz
 # robustness score per playbook. Only the publish job may write, and only one
 # rolling issue. See forge/dialect/README.md.
 on:
+  push:
+    branches: [forge-dialect-fuzz]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Sunday is 04:30 in Phoenix.
     - cron: "30 11 * * 0"
@@ -57,7 +59,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_SEEDS: ${{ inputs.seeds || '0' }}
+          IN_SEEDS: ${{ inputs.seeds || '4' }}
           IN_REWRITES: ${{ inputs.rewrites || '8' }}
         run: |
           set -euo pipefail

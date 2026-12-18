@@ -1,0 +1,316 @@
+name: forge-repair-gym
+
+# Forge job F: practice for Kora's hands. Propose, then prove: pinned GGUF models
+# only *write* repair sequences for a broken machine (generate); tentacle-act's
+# real allowlist refuses every action that is not allowed (vet); each sequence
+# that passes runs, with fixed argv and never a shell, on a fresh runner VM that
+# had the fault injected (trial); the case's own health check scores it, with
+# two controls per case: do nothing (must stay broken) and a known fix (must
+# work). No model grades anything. Only the publish job may write, and only one
+# rolling issue. See forge/gym/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Monday is 04:30 in Phoenix.
+    - cron: "30 11 * * 1"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      cases:
+        description: "Gym cases from forge/gym/gym.toml (empty: all)"
+        required: false
+        default: ""
+      sequences:
+        description: "Sequences asked of the model per request"
+        required: false
+        default: "3"
+      trials:
+        description: "Fresh-VM trials per sequence"
+        required: false
+        default: "1"
+      max_trials:
+        description: "Cap on trial jobs (controls come first)"
+        required: false
+        default: "12"
+      publish:
+        description: "Update the rolling evidence issue"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-repair-gym
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      cases: ${{ steps.plan.outputs.cases }}
+      sequences: ${{ steps.plan.outputs.sequences }}
+      trials: ${{ steps.plan.outputs.trials }}
+      max_trials: ${{ steps.plan.outputs.max_trials }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_CASES: ${{ inputs.cases }}
+          IN_SEQUENCES: ${{ inputs.sequences || '3' }}
+          IN_TRIALS: ${{ inputs.trials || '1' }}
+          IN_MAX: ${{ inputs.max_trials || '12' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.gym.plan --models "$IN_MODELS" --cases "$IN_CASES" --sequences "$IN_SEQUENCES" \
+            --trials "$IN_TRIALS" --max-trials "$IN_MAX"
+
+  prep:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Build tentacle-act's allowlist filter
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          cp flynnos-src/Cargo.lock forge/gym/filter/Cargo.lock
+          cargo "+$RUST" build --release --manifest-path forge/gym/filter/Cargo.toml
+          mkdir -p prep-out
+          cp forge/gym/filter/target/release/forge-gym-allow prep-out/
+          # it must accept an allowed step and refuse one that is not
+          printf '%s\n' '{"id":"a","units":["x.service"],"steps":[{"verb":"restart_unit","args":["x.service"]}]}' \
+            '{"id":"b","units":["x.service"],"steps":[{"verb":"reboot_if_needed","args":[]}]}' \
+            '{"id":"c","units":["x.service"],"steps":[{"verb":"restart_unit","args":["sshd.service"]}]}' \
+            | prep-out/forge-gym-allow | tee prep-out/selfcheck.jsonl
+          grep -q '"id":"a".*"ok":true' prep-out/selfcheck.jsonl
+          grep -q '"id":"b".*"ok":false' prep-out/selfcheck.jsonl
+          grep -q '"id":"c".*"ok":false' prep-out/selfcheck.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-gym-prep
+          path: prep-out/
+          retention-days: 14
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: [plan, prep]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Write repair sequences (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          CASES: ${{ needs.plan.outputs.cases }}
+          SEQUENCES: ${{ needs.plan.outputs.sequences }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.gym.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --cases "$CASES" --sequences "$SEQUENCES" --out gen-out --deadline-minutes 60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-gym-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  vet:
+    needs: [plan, prep, generate]
+    if: ${{ !cancelled() && needs.prep.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.vet.outputs.matrix }}
+      any: ${{ steps.vet.outputs.any }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-gym-prep
+          path: prep-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-gym-gen-*
+          path: gen
+      - id: vet
+        env:
+          CASES: ${{ needs.plan.outputs.cases }}
+          TRIALS: ${{ needs.plan.outputs.trials }}
+          MAX_TRIALS: ${{ needs.plan.outputs.max_trials }}
+        run: |
+          set -euo pipefail
+          mapfile -t props < <(find gen -name proposals.jsonl | sort)
+          if (( ${#props[@]} == 0 )); then
+            echo "no model wrote any proposal" >&2
+            exit 1
+          fi
+          chmod +x prep-in/forge-gym-allow
+          python3 -m forge.gym.vet --proposals "${props[@]}" --filter prep-in/forge-gym-allow --cases "$CASES" \
+            --trials "$TRIALS" --max-trials "$MAX_TRIALS" --out vet-out
+          echo "matrix=$(cat vet-out/matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "any=yes" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-gym-vet
+          path: vet-out/
+          retention-days: 14
+
+  trial:
+    name: trial ${{ matrix.id }}
+    needs: vet
+    if: ${{ needs.vet.outputs.any == 'yes' }}
+    # A fresh hosted runner is a fresh VM: every trial starts from nothing.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # No token, no secrets. Only vetted actions with a fixed argv run, never a shell.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.vet.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-gym-vet
+          path: vet-in
+      - name: Run one trial
+        env:
+          CASE: ${{ matrix.case }}
+          SID: ${{ matrix.sid }}
+        run: |
+          set -euo pipefail
+          [[ $SID =~ ^[a-z0-9.-]+$ ]]
+          mkdir -p trial-out
+          python3 -m forge.gym.trial --case "$CASE" --plan "vet-in/plans/$SID.json" --out trial-out/result.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gym-trial-${{ matrix.id }}
+          path: trial-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  judge:
+    needs: [plan, vet, trial]
+    if: ${{ !cancelled() && needs.vet.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-gym-vet
+          path: vet-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: gym-trial-*
+          path: results
+      - name: Judge
+        env:
+          RUN_ID: ${{ github.run_id }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p results forge-out
+          python3 -m forge.gym.judge --vet vet-in/vet.json --results results --run-id "$RUN_ID" \
+            --flynnos-commit "$FLYNNOS_COMMIT" --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-gym
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that can write, and only one rolling issue.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-gym
+          path: forge-out
+      - name: Update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.gym.publish --out forge-out --repo "$REPO" --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

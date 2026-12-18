@@ -1,0 +1,22 @@
+# tentacle-act's real allowlist, as a stdin filter. The gym's vet job builds it
+# against kora-core and tentacle-act from the flynnos repo, checked out at the
+# pinned commit in forge/gym/pins.json into ./flynnos-src (never committed
+# here), with that repo's Cargo.lock copied next to this file.
+[package]
+name = "forge-gym-allow"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Not part of any outer workspace.
+[workspace]
+
+[dependencies]
+kora-core = { path = "../../../flynnos-src/crates/kora-core" }
+tentacle-act = { path = "../../../flynnos-src/crates/tentacle-act" }
+# Already in kora-core's tree.
+serde_json = "1"
+
+[profile.release]
+debug = false

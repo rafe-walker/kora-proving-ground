@@ -272,9 +272,9 @@ jobs:
           SMOKE_COMMIT: ${{ needs.plan.outputs.smoke_commit }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          cands=(gen/*/candidates.jsonl)
-          meta=(gen/*/gen.json)
+          # one model may be downloaded without its own folder: find, don't glob
+          mapfile -t cands < <(find gen -name candidates.jsonl | sort)
+          mapfile -t meta < <(find gen -name gen.json | sort)
           if (( ${#cands[@]} == 0 )); then
             echo "no model wrote any reply" >&2
             exit 1

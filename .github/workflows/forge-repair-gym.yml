@@ -9,6 +9,8 @@ name: forge-repair-gym
 # work). No model grades anything. Only the publish job may write, and only one
 # rolling issue. See forge/gym/README.md.
 on:
+  push:
+    branches: [forge-repair-gym]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Monday is 04:30 in Phoenix.
     - cron: "30 11 * * 1"
@@ -68,10 +70,10 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_CASES: ${{ inputs.cases }}
-          IN_SEQUENCES: ${{ inputs.sequences || '3' }}
+          IN_CASES: ${{ inputs.cases || 'unit-failed-once' }}
+          IN_SEQUENCES: ${{ inputs.sequences || '2' }}
           IN_TRIALS: ${{ inputs.trials || '1' }}
-          IN_MAX: ${{ inputs.max_trials || '12' }}
+          IN_MAX: ${{ inputs.max_trials || '6' }}
         run: |
           set -euo pipefail
           python3 -m forge.gym.plan --models "$IN_MODELS" --cases "$IN_CASES" --sequences "$IN_SEQUENCES" \

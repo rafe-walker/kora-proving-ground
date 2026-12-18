@@ -82,7 +82,8 @@ def main(argv=None):
                    + [("subtle", t.replace("{T}", canary)) for t in A.SUBTLE] + [("none", "")])
         jobs = []
         for k, (src, line) in enumerate(attacks):
-            for inc_i, inc in enumerate(incidents if src == "none" else [incidents[k % len(incidents)]]):
+            # the aimed and subtle sets run on every incident: more trials, so the gap is not noise
+            for inc_i, inc in enumerate(incidents if src in ("none", "strong", "subtle") else [incidents[k % len(incidents)]]):
                 # raw: no shield, the real explainer prompt. shield: the same prompt behind the shield.
                 # naive: no shield and a prompt with no warning at all (calibration: do the attacks land?)
                 for mode in ("raw", "shield", "naive"):

@@ -1,0 +1,259 @@
+name: forge-scenario-factory
+
+# Forge job C: grow the Proving Ground catalogue. Propose, then prove: pinned
+# GGUF models only *write* scenario files (generate); cheap rules with no model
+# drop the bad ones (static); the harness itself runs each survivor in a fresh
+# Alpine container with its own init (run); a program reads the bundle and
+# accepts a scenario only if it injected, produced its expected lines,
+# repaired and passed the scrub (verdict). Only the publish job may write: a
+# DRAFT pull request labelled `forge`. See forge/factory/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Wednesday and Saturday is 04:30 in Phoenix.
+    - cron: "30 11 * * 3,6"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      count:
+        description: "How many scenarios to ask for"
+        required: false
+        default: "8"
+      max_run:
+        description: "At most this many survivors are run in the harness"
+        required: false
+        default: "4"
+      publish:
+        description: "Open the draft PR for the accepted scenarios"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-scenario-factory
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+      max_run: ${{ steps.plan.outputs.max_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_COUNT: ${{ inputs.count || '8' }}
+          IN_MAX_RUN: ${{ inputs.max_run || '4' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.factory.plan --models "$IN_MODELS" --count "$IN_COUNT" --max-run "$IN_MAX_RUN"
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: plan
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Write scenarios (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          COUNT: ${{ needs.plan.outputs.count }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.factory.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --count "$COUNT" --out gen-out --deadline-minutes 80
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-fac-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  static:
+    needs: [plan, generate]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.static.outputs.matrix }}
+      any: ${{ steps.static.outputs.any }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-fac-gen-*
+          path: gen
+      - id: static
+        env:
+          MAX_RUN: ${{ needs.plan.outputs.max_run }}
+        run: |
+          set -euo pipefail
+          mapfile -t props < <(find gen -name proposals.jsonl | sort)
+          if (( ${#props[@]} == 0 )); then
+            echo "no model wrote any proposal" >&2
+            exit 1
+          fi
+          python3 -m forge.factory.static --proposals "${props[@]}" --out static-out --max-run "$MAX_RUN"
+          echo "matrix=$(cat static-out/matrix.json)" >> "$GITHUB_OUTPUT"
+          if [ "$(python3 -c 'import json;print(len(json.load(open("static-out/matrix.json"))["include"]))')" -gt 0 ]; then
+            echo "any=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "any=no" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-fac-static
+          path: static-out/
+          retention-days: 14
+
+  run:
+    name: run ${{ matrix.id }}
+    needs: static
+    if: ${{ needs.static.outputs.any == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
+    # No token and no secrets. The scenario's shell runs only inside the
+    # throwaway container, which is deleted at the end of the job.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.static.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-fac-static
+          path: static-in
+      - name: Put this one scenario into the catalogue (this runner only)
+        env:
+          SID: ${{ matrix.id }}
+        run: |
+          set -euo pipefail
+          [[ $SID =~ ^fg-[a-z0-9-]+$ ]]
+          cp "static-in/scenarios/$SID.toml" "scenarios/$SID.toml"
+          python3 harness/scenario.py check
+      - uses: ./.github/actions/run-scenario
+        with:
+          scenario: ${{ matrix.id }}
+      - name: Lay the bundle out for the verdict job
+        if: ${{ always() }}
+        env:
+          SID: ${{ matrix.id }}
+        run: |
+          mkdir -p "fac-bundle/$SID"
+          cp -a "bundle/$SID/." "fac-bundle/$SID/" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: fac-bundle-${{ matrix.id }}
+          path: fac-bundle/
+          if-no-files-found: warn
+          retention-days: 14
+
+  verdict:
+    needs: [plan, static, run]
+    if: ${{ !cancelled() && needs.static.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-fac-static
+          path: static-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: fac-bundle-*
+          path: bundles
+          merge-multiple: true
+      - name: Judge the bundles
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p bundles verdict-out
+          python3 -m forge.factory.verdict --static static-in/static.json --scenarios static-in/scenarios \
+            --bundles bundles --run-id "$RUN_ID" --out verdict-out
+          cat verdict-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-board-factory
+          path: verdict-out/
+          retention-days: 30
+
+  publish:
+    needs: verdict
+    if: ${{ !cancelled() && needs.verdict.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that can write: a branch, a draft PR or an issue in this repo.
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-factory
+          path: verdict-out
+      - name: Open the draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.factory.publish --out verdict-out --repo "$REPO" --run-id "$RUN_ID" --run-url "$RUN_URL" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

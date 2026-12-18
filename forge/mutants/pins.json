@@ -1,0 +1,26 @@
+{
+  "flynnos": {
+    "repo": "PlotNode-Field-Robotics/flynnos",
+    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "note": "The code whose tests are strengthened. A mutant task only matches this exact commit.",
+    "rust": "1.97.0"
+  },
+  "smoke": {
+    "repo": "rafe-walker/gguf-runner-smoke",
+    "commit": "50bb3824f6ce9bc18f6befb5993de03dbeb8340f",
+    "note": "accept.py, extract_tasks.py, mutscan.py and prompts.py (v3/realwork) are used from a checkout at this commit, not copied."
+  },
+  "cargo_mutants": "27.1.0",
+  "targets": {
+    "scrub": ["crates/kora-core/src/scrub.rs"],
+    "drain": ["crates/kora-core/src/drain.rs"],
+    "planner": ["crates/kora-core/src/planner.rs"],
+    "order_gate": ["crates/kora-core/src/wire.rs", "crates/tentacle-act/src/allow.rs"],
+    "signature": ["crates/tentacle-act/src/verify.rs", "crates/tentacle-act/src/nonce.rs"]
+  },
+  "packages": {
+    "crates/kora-core": "kora-core",
+    "crates/tentacle-act": "tentacle-act",
+    "crates/tentacle": "tentacle"
+  }
+}

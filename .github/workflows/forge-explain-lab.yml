@@ -8,6 +8,8 @@ name: forge-explain-lab
 # It calls no hosted model and holds no secret. Only the publish job may write: one
 # rolling issue. See forge/explain/README.md.
 on:
+  push:
+    branches: [forge-explain-lab]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Thursday is 04:30 in Phoenix.
     - cron: "30 11 * * 4"

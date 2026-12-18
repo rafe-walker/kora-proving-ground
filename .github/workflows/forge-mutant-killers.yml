@@ -1,0 +1,334 @@
+name: forge-mutant-killers
+
+# Forge job B: tests for the mutants kora-core and tentacle-act still let live.
+# Propose, then prove: cargo-mutants plants small bugs in the safety code and
+# lists the ones the current tests do not catch (mutants); pinned GGUF models
+# only *write* a test per survivor (generate); the smoke repo's accept.py, with
+# no model in it, decides in a sandbox with no network (judge): the test must
+# compile, pass on the real code and fail on the mutant. Only the publish job
+# may write: a DRAFT pull request to flynnos labelled `forge`, or, without the
+# token, an issue here. Nothing is ever merged by Forge. See forge/mutants/README.md.
+on:
+  schedule:
+    # 11:30 UTC is 04:30 in Phoenix, Tuesday and Friday, after job A (02:30).
+    - cron: "30 11 * * 2,5"
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Comma-separated target names from forge/mutants/pins.json (empty: all)"
+        required: false
+        default: ""
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      count:
+        description: "How many surviving mutants to work on"
+        required: false
+        default: "16"
+      samples:
+        description: "Replies per mutant (the first is greedy)"
+        required: false
+        default: "4"
+      shard:
+        description: "cargo-mutants shard K/N, to try only a slice of the mutants (empty: all)"
+        required: false
+        default: ""
+      publish:
+        description: "Open the draft PR (or the issue) for the killing tests found"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-mutant-killers
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      files: ${{ steps.plan.outputs.files }}
+      packages: ${{ steps.plan.outputs.packages }}
+      count: ${{ steps.plan.outputs.count }}
+      samples: ${{ steps.plan.outputs.samples }}
+      shard: ${{ steps.plan.outputs.shard }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
+      smoke_repo: ${{ steps.plan.outputs.smoke_repo }}
+      smoke_commit: ${{ steps.plan.outputs.smoke_commit }}
+      cargo_mutants: ${{ steps.plan.outputs.cargo_mutants }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_TARGETS: ${{ inputs.targets }}
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_COUNT: ${{ inputs.count || '16' }}
+          IN_SAMPLES: ${{ inputs.samples || '4' }}
+          IN_SHARD: ${{ inputs.shard }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.mutants.plan --targets "$IN_TARGETS" --models "$IN_MODELS" \
+            --count "$IN_COUNT" --samples "$IN_SAMPLES" --shard "$IN_SHARD"
+
+  mutants:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the smoke repo at the pinned commit (task extractor)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.smoke_repo }}
+          ref: ${{ needs.plan.outputs.smoke_commit }}
+          path: smoke-src
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Install the toolchain and cargo-mutants
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-mutants@${{ needs.plan.outputs.cargo_mutants }}
+      - name: Find the mutants the current tests miss
+        env:
+          PACKAGES: ${{ needs.plan.outputs.packages }}
+          FILES: ${{ needs.plan.outputs.files }}
+          SHARD: ${{ needs.plan.outputs.shard }}
+        run: |
+          set -euo pipefail
+          cargo mutants --version
+          args=()
+          IFS=, read -ra pk <<< "$PACKAGES"
+          for p in "${pk[@]}"; do args+=(--package "$p"); done
+          IFS=, read -ra fs <<< "$FILES"
+          for f in "${fs[@]}"; do args+=(--file "$f"); done
+          if [ -n "$SHARD" ]; then args+=(--shard "$SHARD" --sharding round-robin); fi
+          cd flynnos-src
+          set +e
+          cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
+            --output ../mutants-run
+          code=$?
+          set -e
+          echo "cargo-mutants exit code: $code"
+          # 0 all caught, 2 some missed, 3 timeouts; anything else is a real failure
+          case "$code" in 0|2|3) ;; *) exit 1 ;; esac
+      - name: Turn the survivors into tasks and pick some
+        env:
+          COUNT: ${{ needs.plan.outputs.count }}
+        run: |
+          set -euo pipefail
+          mkdir -p mut-out
+          python3 smoke-src/v3/realwork/extract_tasks.py --mutants-out mutants-run/mutants.out \
+            --src flynnos-src --out mut-out/all-tasks.jsonl --stats
+          python3 -m forge.mutants.pick --tasks mut-out/all-tasks.jsonl --count "$COUNT" \
+            --out mut-out/tasks.jsonl --mutants-out mutants-run/mutants.out --summary mut-out/mutants-summary.json
+          cat mut-out/mutants-summary.json
+          cp mutants-run/mutants.out/missed.txt mut-out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-mutants-tasks
+          path: mut-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: [plan, mutants]
+    # arm64 is Neoverse-N2 every time and batches four slots well.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 140
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the smoke repo at the pinned commit (prompt builder)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.smoke_repo }}
+          ref: ${{ needs.plan.outputs.smoke_commit }}
+          path: smoke-src
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-mutants-tasks
+          path: mut-in
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Write tests (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          SAMPLES: ${{ needs.plan.outputs.samples }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.mutants.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --tasks mut-in/tasks.jsonl --smoke smoke-src --samples "$SAMPLES" \
+            --out gen-out --deadline-minutes 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-mut-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  judge:
+    needs: [plan, mutants, generate]
+    if: ${{ !cancelled() && needs.mutants.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    # No token and no secrets: the checkouts keep no credentials and the model
+    # tests run with no network.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the smoke repo at the pinned commit (accept.py)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.smoke_repo }}
+          ref: ${{ needs.plan.outputs.smoke_commit }}
+          path: smoke-src
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-mutants-tasks
+          path: mut-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-mut-gen-*
+          path: gen
+      - name: Install the toolchain and fetch the crates (the last step with a network)
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
+          cd flynnos-src
+          RUSTUP_TOOLCHAIN="$RUST" cargo fetch --locked
+      - name: Judge with no network
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUST: ${{ needs.plan.outputs.rust }}
+          FILES: ${{ needs.plan.outputs.files }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+          SMOKE_COMMIT: ${{ needs.plan.outputs.smoke_commit }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cands=(gen/*/candidates.jsonl)
+          meta=(gen/*/gen.json)
+          if (( ${#cands[@]} == 0 )); then
+            echo "no model wrote any reply" >&2
+            exit 1
+          fi
+          mkdir -p forge-out
+          # A new network namespace has no route out; loopback is brought up so
+          # tests that use 127.0.0.1 still run. setpriv drops back to the runner user.
+          sudo unshare --net -- sh -c 'ip link set lo up; exec "$@"' sh \
+            setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
+            env PATH="$PATH" HOME="$HOME" RUSTUP_TOOLCHAIN="$RUST" CARGO_NET_OFFLINE=true \
+              python3 -m forge.mutants.judge --require-offline \
+                --tasks mut-in/tasks.jsonl --candidates "${cands[@]}" --gen-meta "${meta[@]}" \
+                --smoke smoke-src --smoke-commit "$SMOKE_COMMIT" --src flynnos-src \
+                --work "$RUNNER_TEMP/work" --target-dir "$RUNNER_TEMP/target" \
+                --mutants-summary mut-in/mutants-summary.json --files "$FILES" \
+                --flynnos-commit "$FLYNNOS_COMMIT" --run-id "$RUN_ID" --deadline-minutes 110 \
+                --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-mutants
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: [plan, judge]
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that can write. issues: write covers the fallback issue here;
+    # the draft PR to flynnos uses the FORGE_FLYNNOS_TOKEN secret (Flynn creates
+    # it; scope: the flynnos repo only, contents and pull requests).
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-mutants
+          path: forge-out
+      - name: Open the draft PR, or an issue without the token
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORGE_FLYNNOS_TOKEN: ${{ secrets.FORGE_FLYNNOS_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FLYNNOS_REPO: ${{ needs.plan.outputs.flynnos_repo }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.mutants.publish --out forge-out --repo "$REPO" --run-id "$RUN_ID" \
+            --run-url "$RUN_URL" --flynnos-repo "$FLYNNOS_REPO" --flynnos-commit "$FLYNNOS_COMMIT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

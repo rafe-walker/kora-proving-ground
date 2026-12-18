@@ -4,7 +4,7 @@ import re
 SYSTEM = ("You know how Linux software words its log messages across versions and distributions. "
           "Reply with the rewritten log messages only, one per line, with no numbering and no commentary.")
 
-ANCHOR = re.compile(r"[A-Za-z0-9_./:#-]*\d[A-Za-z0-9_./:#-]*|/[\w./-]+")
+ANCHOR = re.compile(r"[A-Za-z0-9_./:#-]*\d[A-Za-z0-9_./:#-]*|/[\w.-]{2,}(?:/[\w.-]+)*")
 BULLET = re.compile(r"^\s*(?:[-*>]+|\d+[.)])\s*")
 
 

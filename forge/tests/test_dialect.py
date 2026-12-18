@@ -57,7 +57,7 @@ class RewriteTests(unittest.TestCase):
 class ScoreTests(unittest.TestCase):
     def test_score(self):
         replies = [{"playbook": "disk_io_errors", "style": 0, "model": "m",
-                    "raw": "error on dev sdb sector 123456 op 0x0:(READ)\nstorage fault dev sdb sector 123456\nfoo bar baz qux"}]
+                    "raw": "error on dev sdb sector 123456 op 0x0:(READ)\nstorage fault dev sdb 123456 op 0x0:\nfoo bar baz qux"}]
 
         def matcher(items):
             return {i["id"]: {"id": i["id"], "valid": True,
@@ -65,7 +65,9 @@ class ScoreTests(unittest.TestCase):
 
         stats, rows = J.score([SEED], replies, matcher)
         self.assertEqual(stats["candidates"], 3)
+        # "foo bar baz qux" keeps none of the original numbers: dropped by the fidelity gate
         self.assertEqual(stats["gated_out"], 1)
+        self.assertEqual(stats["scored"], 2)
         self.assertEqual(rows["disk_io_errors"]["n"], 2)
         self.assertEqual(rows["disk_io_errors"]["hit"], 1)
         self.assertEqual(len(rows["disk_io_errors"]["misses"]), 1)

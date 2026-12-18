@@ -10,8 +10,8 @@ name: forge-repair-gym
 # rolling issue. See forge/gym/README.md.
 on:
   schedule:
-    # 11:30 UTC on Monday is 04:30 in Phoenix.
-    - cron: "30 11 * * 1"
+    # 11:40 UTC every day is 04:40 in Phoenix.
+    - cron: "40 11 * * *"
   workflow_dispatch:
     inputs:
       models:

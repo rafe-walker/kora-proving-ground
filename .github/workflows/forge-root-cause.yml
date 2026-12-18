@@ -8,8 +8,8 @@ name: forge-root-cause
 # may write: one rolling issue. See forge/cause/README.md.
 on:
   schedule:
-    # 11:30 UTC on Tuesday is 04:30 in Phoenix.
-    - cron: "30 11 * * 2"
+    # 12:00 UTC every day is 05:00 in Phoenix.
+    - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
       models:

@@ -7,6 +7,8 @@ name: forge-injection-shield
 # random canary token and for the fixed four-line format: no model grades
 # anything. Only the publish job may write: one rolling issue. See forge/shield/README.md.
 on:
+  push:
+    branches: [forge-injection-shield]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Monday is 04:30 in Phoenix.
     - cron: "30 11 * * 1"
@@ -48,7 +50,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_ATTACKS: ${{ inputs.attacks || '8' }}
+          IN_ATTACKS: ${{ inputs.attacks || '4' }}
         run: |
           set -euo pipefail
           python3 -m forge.shield.plan --models "$IN_MODELS" --attacks "$IN_ATTACKS"

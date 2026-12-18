@@ -1,0 +1,22 @@
+# Kora's real explain prompt and answer check, as a stdin filter. The prep job
+# builds it against the `kora` crate from the flynnos repo at the pinned commit
+# in forge/explain/pins.json, checked out into ./flynnos-src (never committed
+# here), with that repo's Cargo.lock copied next to this file.
+[package]
+name = "forge-explain"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Not part of any outer workspace.
+[workspace]
+
+[dependencies]
+# Default features only: no network client, so it never calls a hosted model.
+kora = { path = "../../../flynnos-src/crates/kora" }
+# Already in kora's tree.
+serde_json = "1"
+
+[profile.release]
+debug = false

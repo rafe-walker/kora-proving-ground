@@ -1,6 +1,6 @@
 """Ask one pinned model to explain each incident. Replies only.
 
-    python3 -m forge.explain.generate --model qwen35-4b --server llama-bin/llama-server --gguf models/X.gguf --asks 2 --out gen-out
+    python3 -m forge.explain.generate --model qwen35-4b --server llama-bin/llama-server --gguf models/X.gguf --prompts prep-out/prompts.json --asks 2 --out gen-out
 """
 import argparse
 import json
@@ -24,11 +24,16 @@ def main(argv=None):
     ap.add_argument("--model", required=True)
     ap.add_argument("--server", required=True)
     ap.add_argument("--gguf", required=True)
+    ap.add_argument("--prompts", required=True, type=Path, help="prompts.json from prep: Kora's own prompts")
     ap.add_argument("--asks", type=int, default=2)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--deadline-minutes", type=float, default=60)
     a = ap.parse_args(argv)
     incs = I.load()
+    prompts = {p["incident"]: p for p in json.loads(a.prompts.read_text(encoding="utf-8"))}
+    missing = [i["id"] for i in incs if i["id"] not in prompts]
+    if missing:
+        raise SystemExit(f"no prompt for {missing}")
     row = fetch.model_row(a.model)
     a.out.mkdir(parents=True, exist_ok=True)
     jobs = [(i, k) for i in incs for k in range(a.asks)]
@@ -44,7 +49,7 @@ def main(argv=None):
             sampler["temperature"] = 0.0 if k == 0 else 0.5
             t = time.monotonic()
             try:
-                text, toks = ask(srv.base, P.messages(inc), sampler, 220, 12000 + n)
+                text, toks = ask(srv.base, P.messages(prompts[inc["id"]]), sampler, 220, 12000 + n)
                 return n, text, toks, time.monotonic() - t, None
             except Exception as exc:  # noqa: BLE001
                 return n, None, 0, 0.0, str(exc)[:200]

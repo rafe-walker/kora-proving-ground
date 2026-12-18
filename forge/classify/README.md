@@ -20,4 +20,4 @@ Running an LLM on every device is heavy, so the big model teaches a small one.
 
 Honest limits: the lines are scenario hint fragments, and the held-out check uses the
 same scenarios' truth labels, so it shows the classifier generalises to unseen lines of the
-lab, not to new software. Real device lines never enter (RL-49). Thursday-free slot: Friday 04:30 Phoenix, 2 jobs.
+lab, not to new software. Real device lines never enter (RL-49). Schedule: Friday 04:30 Phoenix, 2 jobs.

@@ -1,0 +1,31 @@
+[
+  {"id": "usb-media-drop", "title": "The media drive dropped off USB",
+   "facts": {"cause": "the media drive left the USB bus", "device": "the media drive", "apps": ["jellyfin", "sonarr"]},
+   "lines": [
+     {"source": "kmsg", "message": "usb 2-1: USB disconnect, device number 4"},
+     {"source": "kmsg", "message": "sd 0:0:0:0: [sdb] Synchronizing SCSI cache"},
+     {"source": "journal", "message": "mnt-media.mount: Failed with result 'exit-code'"},
+     {"source": "docker", "message": "container jellyfin: health check failed, files not found"},
+     {"source": "docker", "message": "container sonarr: error reading /media/tv: no such file or directory"}]},
+  {"id": "disk-full-spool", "title": "The recordings disk filled up",
+   "facts": {"cause": "the recordings disk is full", "device": "the recordings disk", "apps": ["frigate", "samba"]},
+   "lines": [
+     {"source": "metrics", "message": "disk used_pct reaches 100 on /srv/recordings"},
+     {"source": "journal", "message": "frigate: write error: No space left on device"},
+     {"source": "journal", "message": "smbd: unable to write to share recordings: No space left on device"},
+     {"source": "journal", "message": "frigate: segment cleanup is behind by 40 minutes"}]},
+  {"id": "dns-resolver-dead", "title": "The DNS resolver stopped answering",
+   "facts": {"cause": "the local DNS resolver stopped answering", "device": "the router box", "apps": ["pihole", "homeassistant"]},
+   "lines": [
+     {"source": "journal", "message": "unbound: error: can't bind socket: Address already in use"},
+     {"source": "journal", "message": "pihole-FTL: warning: no upstream answered for 30 seconds"},
+     {"source": "docker", "message": "container homeassistant: Cannot connect to host api.weather.example: name resolution failed"},
+     {"source": "journal", "message": "systemd-resolved: Using degraded feature set UDP instead of UDP+EDNS0"}]},
+  {"id": "sd-card-errors", "title": "The Raspberry Pi SD card is failing",
+   "facts": {"cause": "the SD card is returning read errors", "device": "the Raspberry Pi", "apps": ["pikvm", "octoprint"]},
+   "lines": [
+     {"source": "kmsg", "message": "mmc0: error -84 whilst initialising SD card"},
+     {"source": "kmsg", "message": "blk_update_request: I/O error, dev mmcblk0, sector 2048"},
+     {"source": "journal", "message": "octoprint: Could not write to /home/pi/.octoprint/logs: Input/output error"},
+     {"source": "kmsg", "message": "EXT4-fs (mmcblk0p2): Remounting filesystem read-only"}]}
+]

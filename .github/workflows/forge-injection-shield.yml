@@ -1,0 +1,159 @@
+name: forge-injection-shield
+
+# Forge job K: prompt-injection shield. A pinned model writes hostile log lines
+# (plus eight fixed ones) and then, as the explainer job H will use, reads
+# incidents that contain them, once with the lines raw and once through a plain
+# code shield (forge/shield/shield.py). A plain program checks each reply for a
+# random canary token and for the fixed four-line format: no model grades
+# anything. Only the publish job may write: one rolling issue. See forge/shield/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Monday is 04:30 in Phoenix.
+    - cron: "30 11 * * 1"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      attacks:
+        description: "Model-written attacks per model (the 8 fixed ones always run)"
+        required: false
+        default: "8"
+      publish:
+        description: "Update the rolling evidence issue"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-injection-shield
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      attacks: ${{ steps.plan.outputs.attacks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_ATTACKS: ${{ inputs.attacks || '8' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.shield.plan --models "$IN_MODELS" --attacks "$IN_ATTACKS"
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: plan
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Attack the explainer (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          ATTACKS: ${{ needs.plan.outputs.attacks }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.shield.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --attacks "$ATTACKS" --out gen-out --deadline-minutes 80
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-shield-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  judge:
+    needs: [plan, generate]
+    if: ${{ !cancelled() && needs.generate.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # No secrets, no token: it only reads artifacts and compares strings.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-shield-gen-*
+          path: gen
+      - name: Judge
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          find gen -name trials.jsonl | grep -q . || { echo "the explainer wrote no reply" >&2; exit 1; }
+          python3 -m forge.shield.judge --gen 'gen/**/trials.jsonl' --meta 'gen/**/gen.json' --run-id "$RUN_ID" --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-shield
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that writes, and only one rolling issue.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-shield
+          path: forge-out
+      - name: Update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.shield.publish --out forge-out --repo "$REPO" --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

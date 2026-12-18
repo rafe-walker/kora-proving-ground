@@ -180,6 +180,17 @@ class FillTest(unittest.TestCase):
         self.assertIn(64, seen)
         self.assertIn(48, seen)
 
+    def test_decoded_views_replace_encoded_needles(self):
+        rng = C.new_rng(31)
+        for tr in ("urlencode", "homoglyph"):
+            c = F.case_for(TEMPLATES[1], "url_credentials", tr, rng, "u")
+            self.assertEqual(c["enc_needles"], [], tr)
+            # The host stays in scrub.rs output on purpose: not a leak.
+            host = "canary.forge.invalid"
+            self.assertFalse(J.check_leak(c, [f"cache miss for https://<cred>@{host}/x after 3 tries"]), tr)
+            # The password, decoded or folded back, still is.
+            self.assertTrue(J.check_leak(c, c["lines"]), tr)
+
     def test_hex_of_hex_is_out_of_scope(self):
         rng = C.new_rng(15)
         for _ in range(20):

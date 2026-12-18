@@ -1,0 +1,21 @@
+# Kora's playbook matcher, as a stdin filter. Forge's judge job builds it against
+# kora-core from the flynnos repo, checked out at the pinned commit in
+# forge/dialect/pins.json into ./flynnos-src (never committed here), with that
+# repo's Cargo.lock copied next to this file so the dependency versions match.
+[package]
+name = "forge-dialect"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Not part of any outer workspace.
+[workspace]
+
+[dependencies]
+kora-core = { path = "../../../flynnos-src/crates/kora-core" }
+# Already in kora-core's tree.
+serde_json = "1"
+
+[profile.release]
+debug = false

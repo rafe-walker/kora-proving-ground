@@ -1,0 +1,15 @@
+{
+  "flynnos": {
+    "repo": "PlotNode-Field-Robotics/flynnos",
+    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "note": "kora-core at this commit is the matcher under test; its tests/playbooks.rs is where the known fault lines come from.",
+    "rust": "1.97.0"
+  },
+  "log_sources": ["Kmsg", "Journal", "Systemd", "Docker", "Udev", "Smart"],
+  "styles": [
+    "other wording: the same fault as another software version or another distribution would word it",
+    "field order and punctuation changed, extra fields added (pid, comm, uuid, device numbers), the facts unchanged",
+    "a syslog or journal style prefix with a timestamp and host name in front of the message",
+    "the message in a different locale style: other number and date formats, abbreviations, capitalisation"
+  ]
+}

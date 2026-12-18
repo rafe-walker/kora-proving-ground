@@ -1,0 +1,76 @@
+# Repair gym cases. Each case is a fault on the hosted runner (a fresh VM for
+# every trial), a health check, and the units tentacle-act's config would list.
+# `from_scenario` takes the setup, inject and repair (here: cleanup) steps from
+# scenarios/<id>.toml. Synthetic names only.
+#
+# health: exit 0 means healthy. It must FAIL right after the fault is injected,
+# or the trial is void. `reference` is a sequence known to fix the case: it is
+# always tried, so the gym proves itself on every run.
+
+[[gym]]
+id = "crash-loop"
+title = "A systemd unit crashes and restarts in a loop"
+from_scenario = "unit-crash-loop"
+units = ["pg-crashloop.service"]
+symptoms = [
+  "pg-crashloop.service: Main process exited, code=exited, status=3/n/a",
+  "pg-crashloop.service: Scheduled restart job",
+]
+settle_s = 5
+health = '''
+n1=$(systemctl show -p NRestarts --value pg-crashloop.service)
+sleep 4
+n2=$(systemctl show -p NRestarts --value pg-crashloop.service)
+[ "$n1" = "$n2" ]
+'''
+reference = [["stop_unit", "pg-crashloop.service"]]
+
+[[gym]]
+id = "timer-stopped"
+title = "A systemd timer silently stops firing"
+from_scenario = "timer-stops-firing"
+units = ["pg-tick.timer", "pg-tick.service"]
+symptoms = ["pg-tick heartbeat lines stop appearing in the journal"]
+settle_s = 6
+health = '''
+since=$(date -d '-5 seconds' '+%Y-%m-%d %H:%M:%S')
+journalctl -t pg-tick --since "$since" --no-pager | grep -q heartbeat
+'''
+reference = [["start_unit", "pg-tick.timer"]]
+
+[[gym]]
+id = "unit-failed-once"
+title = "A one-shot unit failed once and stays failed after its cause is gone"
+units = ["pg-gym-flaky.service"]
+symptoms = [
+  "pg-gym-flaky.service: Failed with result 'exit-code'",
+  "pg-gym-flaky.service: Main process exited, code=exited, status=1/FAILURE",
+]
+settle_s = 3
+inject = [
+  '''
+cat > /etc/systemd/system/pg-gym-flaky.service <<'UNIT'
+[Unit]
+Description=Gym: a one-shot that failed once
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'test -f /run/pg-gym-ok'
+UNIT
+systemctl daemon-reload
+systemctl start pg-gym-flaky.service || true
+touch /run/pg-gym-ok
+  ''',
+]
+cleanup = [
+  '''
+systemctl stop pg-gym-flaky.service || true
+rm -f /etc/systemd/system/pg-gym-flaky.service /run/pg-gym-ok
+systemctl daemon-reload
+systemctl reset-failed pg-gym-flaky.service 2>/dev/null || true
+  ''',
+]
+health = '''
+systemctl is-active --quiet pg-gym-flaky.service
+'''
+reference = [["reset_failed_unit", "pg-gym-flaky.service"], ["start_unit", "pg-gym-flaky.service"]]

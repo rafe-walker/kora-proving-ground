@@ -1,8 +1,8 @@
 {
   "flynnos": {
     "repo": "PlotNode-Field-Robotics/flynnos",
-    "commit": "ec2a33e837e1e20ea1020e86fd2eb3d4f851c30a",
-    "note": "kora-core at this commit is the scrubber under attack. The word lists in forge/scrub_redteam/context.py mirror scrub.rs here; move both together.",
+    "commit": "112259e52b427f0dfeb0e6e223bfb1727e3403d7",
+    "note": "kora-core at this commit is the scrubber under attack (flynnos PR #767, FT-824). The word lists in forge/scrub_redteam/context.py mirror scrub.rs here; move both together.",
     "rust": "1.97.0"
   }
 }

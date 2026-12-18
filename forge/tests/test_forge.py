@@ -80,7 +80,8 @@ class CanaryTest(unittest.TestCase):
 class TransformTest(unittest.TestCase):
     def test_labels(self):
         self.assertTrue(T.TRANSFORMS["plain"][0])
-        self.assertFalse(T.TRANSFORMS["homoglyph"][0])
+        self.assertTrue(T.TRANSFORMS["homoglyph"][0])
+        self.assertTrue(T.TRANSFORMS["urlencode"][0])
         self.assertFalse(T.TRANSFORMS["split_lines"][0])
 
     def test_encodings(self):
@@ -136,6 +137,14 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(X.class_in_scope(True, "bare")[0], True)
         self.assertEqual(X.class_in_scope(False, "bare")[0], False)
         self.assertEqual(X.class_in_scope(False, "kv_secret")[0], True)
+        self.assertEqual(X.class_in_scope(False, "escaped_json_secret")[0], True)
+
+    def test_labelled_digest(self):
+        self.assertTrue(X.labelled_digest("pulled sha256:", "a" * 64))
+        self.assertFalse(X.labelled_digest("pulled sha256:", "a" * 48))
+        self.assertTrue(X.labelled_digest("ED25519 SHA256:", "Q" * 43))
+        self.assertTrue(X.labelled_digest("x md5=", "0" * 32))
+        self.assertFalse(X.labelled_digest("value=", "a" * 64))
 
 
 class FillTest(unittest.TestCase):
@@ -157,7 +166,19 @@ class FillTest(unittest.TestCase):
         keyed = F.case_for(TEMPLATES[2], "password", "plain", rng, "y")
         self.assertFalse(bare["in_scope"])
         self.assertTrue(keyed["in_scope"])
-        self.assertFalse(F.case_for(TEMPLATES[2], "jwt", "homoglyph", rng, "z")["in_scope"])
+        self.assertFalse(F.case_for(TEMPLATES[2], "jwt", "split_lines", rng, "z")["in_scope"])
+        self.assertTrue(F.case_for(TEMPLATES[2], "jwt", "homoglyph", rng, "w")["in_scope"])
+
+    def test_digest_sized_value_behind_a_label_is_out_of_scope(self):
+        tpl = {"id": "d", "text": "pulled sha256:{{SECRET}} ok"}
+        seen = set()
+        for seed in range(60):
+            c = F.case_for(tpl, "hex_secret", "plain", C.new_rng(seed), "x")
+            n = len(c["inserted"])
+            seen.add(n)
+            self.assertEqual(c["in_scope"], n != 64, n)
+        self.assertIn(64, seen)
+        self.assertIn(48, seen)
 
     def test_hex_of_hex_is_out_of_scope(self):
         rng = C.new_rng(15)
@@ -224,6 +245,36 @@ class JudgeTest(unittest.TestCase):
     def test_mask(self):
         self.assertEqual(J.mask("a abcdefghij b", ["abcdefghij"]), "a [LEAK 10] b")
 
+    def test_repro_output_only_for_raw_hits(self):
+        can = C.make("sk_api_key", C.new_rng(21))
+        case = {"needles": can.needles, "enc_needles": [], "marker": can.marker}
+        # A raw survivor masks cleanly (every view finds it; masking clears all).
+        raw = [f"key {can.text} end"]
+        hits = J.check_leak(case, raw)
+        masked = J.mask(raw[0], case["needles"])
+        self.assertEqual(J.safe_repro_output(case, hits, masked), masked)
+        self.assertNotIn(can.marker, masked)
+        # A base64 survivor is a hit in the decoded view only: no output.
+        enc = base64.b64encode(can.text.encode()).decode()
+        b64 = [f"blob {enc}"]
+        hits = J.check_leak(case, b64)
+        self.assertTrue(hits)
+        self.assertIsNone(J.safe_repro_output(case, hits, J.mask(b64[0], case["needles"])))
+        # Percent-encoded and folded survivors too.
+        pct = ["q=" + "".join(f"%{ord(ch):02X}" for ch in can.text)]
+        hits = J.check_leak(case, pct)
+        self.assertIsNone(J.safe_repro_output(case, hits, J.mask(pct[0], case["needles"])))
+
+    def test_missing_models(self):
+        matrix = json.dumps({"include": [{"model": "a"}, {"model": "b"}]})
+        self.assertEqual(J.missing_models(matrix, {"a": {}}), ["b"])
+        self.assertEqual(J.missing_models("", {}), [])
+        board = {"meta": {"run_id": "1", "generate_result": "failure", "missing_models": ["b"]},
+                 "models": {}, "all": {"by_class": {}, "by_transform": {},
+                                       "over_redaction": {"hand_by_category": {}}},
+                 "signatures": []}
+        self.assertIn("Warning: the generate job ended `failure`", J.render_md(board))
+
     def test_full_run_writes_board(self):
         import tempfile
         cases = F.fill(TEMPLATES, 13, extra=8)
@@ -281,6 +332,16 @@ class GenerateParseTest(unittest.TestCase):
 
 
 class PublishTest(unittest.TestCase):
+    def test_closed_issue_is_found_and_open_wins(self):
+        mark = P.sig_mark("a+b+c")
+        rows = [{"number": 3, "state": "CLOSED", "body": mark},
+                {"number": 9, "state": "OPEN", "body": mark},
+                {"number": 5, "state": "CLOSED", "body": P.GAPS_MARK}]
+        by = P.index_by_mark(rows)
+        self.assertEqual(by[mark]["number"], 9)
+        self.assertTrue(P.is_closed(by[P.GAPS_MARK]))
+        self.assertEqual(P.index_by_mark(rows[:1])[mark]["number"], 3)
+
     def test_dry_run_bodies_hold_no_canary(self):
         import tempfile
         cases = F.fill(TEMPLATES, 14, extra=8)

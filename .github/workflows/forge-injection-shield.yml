@@ -8,8 +8,8 @@ name: forge-injection-shield
 # anything. Only the publish job may write: one rolling issue. See forge/shield/README.md.
 on:
   schedule:
-    # 11:30 UTC on Monday is 04:30 in Phoenix.
-    - cron: "30 11 * * 1"
+    # 10:40 UTC every day is 03:40 in Phoenix.
+    - cron: "40 10 * * *"
   workflow_dispatch:
     inputs:
       models:

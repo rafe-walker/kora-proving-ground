@@ -9,8 +9,8 @@ name: forge-dialect-fuzz
 # rolling issue. See forge/dialect/README.md.
 on:
   schedule:
-    # 11:30 UTC on Sunday is 04:30 in Phoenix.
-    - cron: "30 11 * * 0"
+    # 09:00 UTC every day is 02:00 in Phoenix.
+    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
       models:

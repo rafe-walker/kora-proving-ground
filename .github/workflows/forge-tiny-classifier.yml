@@ -9,8 +9,8 @@ name: forge-tiny-classifier
 # otherwise an issue here. Never merged by itself. See forge/classify/README.md.
 on:
   schedule:
-    # 11:30 UTC on Friday is 04:30 in Phoenix.
-    - cron: "30 11 * * 5"
+    # 11:20 UTC every day is 04:20 in Phoenix.
+    - cron: "20 11 * * *"
   workflow_dispatch:
     inputs:
       models:

@@ -9,8 +9,8 @@ name: forge-explain-lab
 # rolling issue. See forge/explain/README.md.
 on:
   schedule:
-    # 11:30 UTC on Thursday is 04:30 in Phoenix.
-    - cron: "30 11 * * 4"
+    # 10:20 UTC every day is 03:20 in Phoenix.
+    - cron: "20 10 * * *"
   workflow_dispatch:
     inputs:
       models:

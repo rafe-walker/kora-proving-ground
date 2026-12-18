@@ -9,8 +9,8 @@ name: forge-scenario-factory
 # DRAFT pull request labelled `forge`. See forge/factory/README.md.
 on:
   schedule:
-    # 11:30 UTC on Wednesday and Saturday is 04:30 in Phoenix.
-    - cron: "30 11 * * 3,6"
+    # 09:20 UTC every day is 02:20 in Phoenix.
+    - cron: "20 9 * * *"
   workflow_dispatch:
     inputs:
       models:

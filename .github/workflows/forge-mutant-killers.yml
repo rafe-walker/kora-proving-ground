@@ -10,8 +10,8 @@ name: forge-mutant-killers
 # token, an issue here. Nothing is ever merged by Forge. See forge/mutants/README.md.
 on:
   schedule:
-    # 11:30 UTC is 04:30 in Phoenix, Tuesday and Friday, after job A (02:30).
-    - cron: "30 11 * * 2,5"
+    # 09:40 UTC every day is 02:40 in Phoenix.
+    - cron: "40 9 * * *"
   workflow_dispatch:
     inputs:
       targets:

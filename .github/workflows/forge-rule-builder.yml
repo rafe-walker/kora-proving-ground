@@ -9,8 +9,8 @@ name: forge-rule-builder
 # otherwise an issue here. Never merged by itself. See forge/rules/README.md.
 on:
   schedule:
-    # 11:30 UTC on Saturday is 04:30 in Phoenix.
-    - cron: "30 11 * * 6"
+    # 12:20 UTC every day is 05:20 in Phoenix.
+    - cron: "20 12 * * *"
   workflow_dispatch:
     inputs:
       models:

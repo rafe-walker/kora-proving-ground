@@ -7,8 +7,8 @@ name: forge-source-mining
 # anything. Only the publish job may write: one rolling issue. See forge/mine/README.md.
 on:
   schedule:
-    # 11:30 UTC on Wednesday is 04:30 in Phoenix.
-    - cron: "30 11 * * 3"
+    # 10:00 UTC every day is 03:00 in Phoenix.
+    - cron: "0 10 * * *"
   workflow_dispatch:
     inputs:
       models:

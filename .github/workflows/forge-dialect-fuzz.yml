@@ -1,0 +1,231 @@
+name: forge-dialect-fuzz
+
+# Forge job D: does Kora still catch a fault when the log line is worded
+# differently? Propose, then prove: pinned GGUF models only *rewrite* known fault
+# lines (generate); a plain program drops rewrites that lost the facts and asks
+# kora-core's real playbook matcher what it makes of the rest (judge). The label
+# is known by construction, so a miss is a recorded weakness. The output is a
+# robustness score per playbook. Only the publish job may write, and only one
+# rolling issue. See forge/dialect/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Sunday is 04:30 in Phoenix.
+    - cron: "30 11 * * 0"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      seeds:
+        description: "How many known fault lines to rewrite (0: all that Kora matches today)"
+        required: false
+        default: "0"
+      rewrites:
+        description: "Rewrites asked for per fault line"
+        required: false
+        default: "8"
+      publish:
+        description: "Update the rolling robustness issue"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-dialect-fuzz
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      seeds: ${{ steps.plan.outputs.seeds }}
+      rewrites: ${{ steps.plan.outputs.rewrites }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_SEEDS: ${{ inputs.seeds || '0' }}
+          IN_REWRITES: ${{ inputs.rewrites || '8' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.dialect.plan --models "$IN_MODELS" --seeds "$IN_SEEDS" --rewrites "$IN_REWRITES"
+
+  prep:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Build Kora's matcher (forge-dialect) against kora-core
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          # the same dependency versions as flynnos: its lock file, unused entries are pruned
+          cp flynnos-src/Cargo.lock forge/dialect/filter/Cargo.lock
+          cargo "+$RUST" build --release --manifest-path forge/dialect/filter/Cargo.toml
+          printf '{"id":"t","source":"kmsg","message":"EXT4-fs (sdb1): Remounting filesystem read-only","fields":{"mount":"/mnt/media"}}\n' \
+            | forge/dialect/filter/target/release/forge-dialect
+      - name: Known fault lines that Kora matches today
+        env:
+          LIMIT: ${{ needs.plan.outputs.seeds }}
+        run: |
+          set -euo pipefail
+          mkdir -p prep-out
+          python3 -m forge.dialect.seeds --tests flynnos-src/crates/kora-core/tests/playbooks.rs --out prep-out/seeds.jsonl
+          python3 -m forge.dialect.baseline --seeds prep-out/seeds.jsonl --filter forge/dialect/filter/target/release/forge-dialect \
+            --out prep-out/kept.jsonl --limit "$LIMIT"
+          cp forge/dialect/filter/target/release/forge-dialect prep-out/forge-dialect
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-dialect-prep
+          path: prep-out/
+          retention-days: 14
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: [plan, prep]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-dialect-prep
+          path: prep-in
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Rewrite the fault lines (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          REWRITES: ${{ needs.plan.outputs.rewrites }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.dialect.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --seeds prep-in/kept.jsonl --rewrites "$REWRITES" --out gen-out --deadline-minutes 80
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-dia-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  judge:
+    needs: [plan, prep, generate]
+    if: ${{ !cancelled() && needs.prep.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-dialect-prep
+          path: prep-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-dia-gen-*
+          path: gen
+      - name: Judge
+        env:
+          RUN_ID: ${{ github.run_id }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          mapfile -t rw < <(find gen -name rewrites.jsonl | sort)
+          mapfile -t meta < <(find gen -name gen.json | sort)
+          if (( ${#rw[@]} == 0 )); then
+            echo "no model wrote any rewrite" >&2
+            exit 1
+          fi
+          chmod +x prep-in/forge-dialect
+          mkdir -p forge-out
+          python3 -m forge.dialect.judge --seeds prep-in/kept.jsonl --rewrites "${rw[@]}" \
+            --filter prep-in/forge-dialect --gen-meta "${meta[@]}" --run-id "$RUN_ID" \
+            --flynnos-commit "$FLYNNOS_COMMIT" --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-dialect
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that can write, and only one rolling issue.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-dialect
+          path: forge-out
+      - name: Update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.dialect.publish --out forge-out --repo "$REPO" --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

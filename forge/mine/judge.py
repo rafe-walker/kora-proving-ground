@@ -24,7 +24,8 @@ PLACEHOLDER = re.compile(r"%[-+ #0]*[0-9*]*(?:\.[0-9*]+)?(?:hh|h|ll|l|z|j|t)?[di
 
 
 def template(fmt):
-    return re.sub(r"\*(?:\s*\*)+", "*", PLACEHOLDER.sub("*", fmt)).strip()
+    t = re.sub(r"\*(?:\s*\*)+", "*", PLACEHOLDER.sub("*", fmt.replace("%%", "\x00")))
+    return t.replace("\x00", "%").strip()
 
 
 def judge_one(item, lines, win, seen, full_text):

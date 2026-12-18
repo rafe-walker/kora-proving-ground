@@ -80,6 +80,12 @@ def case_for(tpl, cls, transform, rng, case_id):
         if transform == "split_lines":
             cut = max(1, len(enc) // 2)
             enc_needles = [enc[:cut], enc[cut:]]
+        elif transform in ("urlencode", "homoglyph"):
+            # The percent and folded views already decode these, so the
+            # canary needles find any survivor. The whole encoded text as a
+            # needle would also match the parts scrub.rs keeps on purpose
+            # (a URL's scheme and host, a key block's BEGIN line).
+            enc_needles = []
         else:
             enc_needles = [enc] if enc != can.text else []
     return {

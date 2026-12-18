@@ -8,8 +8,6 @@ name: forge-scenario-factory
 # repaired and passed the scrub (verdict). Only the publish job may write: a
 # DRAFT pull request labelled `forge`. See forge/factory/README.md.
 on:
-  push:
-    branches: [forge-scenario-factory]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Wednesday and Saturday is 04:30 in Phoenix.
     - cron: "30 11 * * 3,6"
@@ -56,8 +54,8 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_COUNT: ${{ inputs.count || '4' }}
-          IN_MAX_RUN: ${{ inputs.max_run || '2' }}
+          IN_COUNT: ${{ inputs.count || '8' }}
+          IN_MAX_RUN: ${{ inputs.max_run || '4' }}
         run: |
           set -euo pipefail
           python3 -m forge.factory.plan --models "$IN_MODELS" --count "$IN_COUNT" --max-run "$IN_MAX_RUN"

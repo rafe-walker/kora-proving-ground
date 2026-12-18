@@ -34,8 +34,8 @@ def main(argv=None):
         raise SystemExit("bad repo")
     md = (Path(a.out) / "board.md").read_text(encoding="utf-8")
     body = (f"Forge job H (lab part) asks small models to explain synthetic incidents in plain words and scores each explanation "
-            f"against a fixed fact checklist: the true cause, the device and the affected apps must be named, and nothing that "
-            f"did not happen may be. Plain string matching decides; no model grades anything. Nothing here calls a hosted model "
+            f"through Kora's own prompt and answer check (the flynnos commit pinned in forge/explain/pins.json): the true cause and the "
+            f"failing device must be named, and nothing that did not happen may be. Plain string matching decides; no model grades anything. Nothing here calls a hosted model "
             f"and nothing reads real incidents. Run: {a.run_url}\n\n"
             f"Forge rewrites this issue each run and never closes it.\n\n{md}")[:60000]
     have = json.loads(run(["gh", "label", "list", "--repo", a.repo, "--limit", "200", "--json", "name"]) or "[]")

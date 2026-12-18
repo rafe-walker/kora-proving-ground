@@ -1,10 +1,13 @@
 name: forge-explain-lab
 
 # Forge job H, lab part only: plain-words incident explanations, fact-checked.
-# Pinned GGUF models on the free runners explain eight synthetic incidents; a plain
-# program checks each reply against a fixed fact checklist (four-line format, true
-# cause, device, every affected app, nothing invented) by string matching: no model
-# grades anything. The scoreboard says which small model explains best per token.
+# Kora's own explain code (the `kora` crate of the flynnos repo at the commit in
+# forge/explain/pins.json, built as a stdin filter) writes the prompt for eight
+# synthetic incidents and decides whether each reply is acceptable (three lines
+# WHAT, CAUSE, CHECK). Pinned GGUF models on the free runners write the replies; a plain
+# program then checks the true cause and the failing device (named in WHAT) and that
+# nothing was invented, by string matching: no model grades anything. The scoreboard
+# says which small model explains best per token.
 # It calls no hosted model and holds no secret. Only the publish job may write: one
 # rolling issue. See forge/explain/README.md.
 on:
@@ -14,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b); several make a scoreboard"
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b,qwen35-9b); several make a scoreboard"
         required: false
-        default: "qwen35-4b"
+        default: "qwen35-4b,qwen35-9b"
       asks:
         description: "Asks per incident and model (the first is greedy)"
         required: false
@@ -42,21 +45,65 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       asks: ${{ steps.plan.outputs.asks }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: plan
         env:
-          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b,qwen35-9b' }}
           IN_ASKS: ${{ inputs.asks || '2' }}
         run: |
           set -euo pipefail
           python3 -m forge.explain.plan --models "$IN_MODELS" --asks "$IN_ASKS"
 
+  prep:
+    # Builds Kora's own explain prompt and answer check (the `kora` crate of the flynnos repo at the
+    # pinned commit) as a stdin filter, proves it, and writes the prompts the models are asked.
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Build Kora's explain filter (forge-explain)
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          cp flynnos-src/Cargo.lock forge/explain/filter/Cargo.lock
+          cargo "+$RUST" build --release --manifest-path forge/explain/filter/Cargo.toml
+          mkdir -p prep-out
+          cp forge/explain/filter/target/release/forge-explain prep-out/forge-explain
+      - name: Build the prompts with Kora's own code
+        run: |
+          set -euo pipefail
+          python3 -m forge.explain.prep --filter prep-out/forge-explain --out prep-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-explain-prep
+          path: prep-out/
+          retention-days: 14
+
   generate:
     name: generate (${{ matrix.model }})
-    needs: plan
+    needs: [plan, prep]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     permissions:
@@ -83,6 +130,10 @@ jobs:
           set -euo pipefail
           python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
           python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-explain-prep
+          path: prep-out
       - name: Explain the incidents (model output is data only)
         env:
           MODEL: ${{ matrix.model }}
@@ -91,7 +142,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m forge.explain.generate --model "$MODEL" --server llama-bin/llama-server \
-            --gguf "models/$FILE" --asks "$ASKS" --out gen-out --deadline-minutes 80
+            --gguf "models/$FILE" --prompts prep-out/prompts.json --asks "$ASKS" --out gen-out --deadline-minutes 80
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -102,7 +153,7 @@ jobs:
 
 
   judge:
-    needs: [plan, generate]
+    needs: [plan, prep, generate]
     if: ${{ !cancelled() && needs.generate.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -115,6 +166,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: forge-explain-prep
+          path: prep-out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           pattern: forge-explain-gen-*
           path: gen
       - name: Judge
@@ -123,7 +178,8 @@ jobs:
         run: |
           set -euo pipefail
           find gen -name explanations.jsonl | grep -q . || { echo "no model explained anything" >&2; exit 1; }
-          python3 -m forge.explain.judge --gen 'gen/**/explanations.jsonl' --run-id "$RUN_ID" --out forge-out
+          chmod +x prep-out/forge-explain
+          python3 -m forge.explain.judge --filter prep-out/forge-explain --gen 'gen/**/explanations.jsonl' --run-id "$RUN_ID" --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

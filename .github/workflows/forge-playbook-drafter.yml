@@ -1,0 +1,242 @@
+name: forge-playbook-drafter
+
+# Forge job E: playbook drafter. Propose, then prove: pinned GGUF models only
+# *write* a playbook (TOML text) for a Proving Ground scenario that Kora's starter
+# pack does not catch. kora-core's own loader and matcher judge it (no model):
+# it must load (every action on the allowlist, every check on the list), be
+# warn-only, match its own scenario's lines, and match no line of any other
+# scenario or noise scenario. Only the publish job may write: a draft PR to
+# flynnos with FORGE_FLYNNOS_TOKEN, otherwise an issue here. Never merged by
+# itself. See forge/draft/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Thursday is 04:30 in Phoenix.
+    - cron: "30 11 * * 4"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      targets:
+        description: "Uncovered scenarios to draft for"
+        required: false
+        default: "12"
+      drafts:
+        description: "Drafts asked per target"
+        required: false
+        default: "2"
+      publish:
+        description: "Open the draft PR (or the fallback issue)"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-playbook-drafter
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      targets: ${{ steps.plan.outputs.targets }}
+      drafts: ${{ steps.plan.outputs.drafts }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_TARGETS: ${{ inputs.targets || '12' }}
+          IN_DRAFTS: ${{ inputs.drafts || '2' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.draft.plan --models "$IN_MODELS" --targets "$IN_TARGETS" --drafts "$IN_DRAFTS"
+
+  prep:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Build Kora's playbook loader and matcher (forge-draft)
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          cp flynnos-src/Cargo.lock forge/draft/filter/Cargo.lock
+          cargo "+$RUST" build --release --manifest-path forge/draft/filter/Cargo.toml
+          # self-check: a good draft loads and matches, a draft with a verb that is not allowed is refused
+          python3 - <<'PY' > selfcheck.jsonl
+          import json
+          tpl = ('[playbook.%s]\nmatch = { source = "journal", template = "selfcheck marker *" }\n'
+                 'severity = "normal"\nexplain = "x"\nremedy = ["%s"]\nmode = "warn"\n')
+          lines = [{"id": "l", "source": "journal", "message": "selfcheck marker 1"}]
+          print(json.dumps({"op": "replay", "id": "g", "draft": tpl % ("forge_selfcheck", "restart_unit:x.service"), "lines": lines}))
+          print(json.dumps({"op": "replay", "id": "b", "draft": tpl % ("forge_selfcheck_bad", "rm_everything:/"), "lines": lines}))
+          PY
+          forge/draft/filter/target/release/forge-draft < selfcheck.jsonl | tee selfcheck.out
+          grep -q '"id":"g"' selfcheck.out
+          grep -q '"loaded":true.*"l":\["forge_selfcheck"\]\|"l":\["forge_selfcheck"\].*"loaded":true' selfcheck.out
+          grep -q '"id":"b".*"loaded":false\|"loaded":false.*"id":"b"' selfcheck.out
+      - name: Baseline replay and targets
+        env:
+          TARGETS: ${{ needs.plan.outputs.targets }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.draft.prep --filter forge/draft/filter/target/release/forge-draft \
+            --example flynnos-src/crates/kora-core/playbooks/clock_drift.toml --targets "$TARGETS" --out prep-out
+          cp forge/draft/filter/target/release/forge-draft prep-out/forge-draft
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-draft-prep
+          path: prep-out/
+          retention-days: 14
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: [plan, prep]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-draft-prep
+          path: prep-in
+      - name: Draft playbooks (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          DRAFTS: ${{ needs.plan.outputs.drafts }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.draft.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --prep prep-in --drafts "$DRAFTS" --out gen-out --deadline-minutes 80
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-draft-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  judge:
+    needs: [plan, prep, generate]
+    if: ${{ !cancelled() && needs.prep.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # No secrets, no token: it only reads artifacts and runs kora-core on text.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-draft-prep
+          path: prep-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-draft-gen-*
+          path: gen
+      - name: Judge
+        env:
+          RUN_ID: ${{ github.run_id }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          chmod +x prep-in/forge-draft
+          find gen -name drafts.jsonl | grep -q . || { echo "no model wrote any draft" >&2; exit 1; }
+          python3 -m forge.draft.judge --prep prep-in --drafts 'gen/**/drafts.jsonl' --filter prep-in/forge-draft \
+            --run-id "$RUN_ID" --flynnos-commit "$FLYNNOS_COMMIT" --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-drafts
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: [plan, judge]
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that can write. issues: write covers the fallback issue here;
+    # the draft PR to flynnos uses the FORGE_FLYNNOS_TOKEN secret (Flynn creates it).
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-drafts
+          path: forge-out
+      - name: Open the draft PR, or an issue without the token
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORGE_FLYNNOS_TOKEN: ${{ secrets.FORGE_FLYNNOS_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FLYNNOS_REPO: ${{ needs.plan.outputs.flynnos_repo }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.draft.publish --out forge-out --repo "$REPO" --run-id "$RUN_ID" \
+            --run-url "$RUN_URL" --flynnos-repo "$FLYNNOS_REPO" --flynnos-commit "$FLYNNOS_COMMIT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

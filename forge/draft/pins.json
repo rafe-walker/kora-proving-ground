@@ -1,0 +1,8 @@
+{
+  "flynnos": {
+    "repo": "PlotNode-Field-Robotics/flynnos",
+    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "note": "kora-core at this commit loads and replays every draft; its starter pack is the baseline.",
+    "rust": "1.97.0"
+  }
+}

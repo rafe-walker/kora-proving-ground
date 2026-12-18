@@ -1,0 +1,12 @@
+{
+  "flynnos": {
+    "repo": "PlotNode-Field-Robotics/flynnos",
+    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "note": "its kora-core tests/playbooks.rs holds extra fault lines the teacher labels (the unlabelled set)."
+  },
+  "classes": ["disk", "hardware", "memory", "network", "security", "service", "noise"],
+  "categories": {"disk": "disk", "hardware": "hardware", "memory": "memory", "network": "network",
+                 "security": "security", "hostile": "security", "service": "service"},
+  "min_precision": 0.7,
+  "test_share": 0.3
+}

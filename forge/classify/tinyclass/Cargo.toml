@@ -1,0 +1,24 @@
+# A tiny text classifier: multinomial naive Bayes over words. Pure Rust, std only,
+# no AI library, no dependency. It is what Forge job G teaches; the lesson file it
+# reads and writes is plain TSV.
+[package]
+name = "tinyclass"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Not part of any outer workspace.
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "tinyclass"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+debug = false

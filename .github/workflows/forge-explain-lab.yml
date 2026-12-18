@@ -54,7 +54,7 @@ jobs:
           IN_ASKS: ${{ inputs.asks || '2' }}
         run: |
           set -euo pipefail
-          python3 -m forge.cause.plan --models "$IN_MODELS" --asks "$IN_ASKS"
+          python3 -m forge.explain.plan --models "$IN_MODELS" --asks "$IN_ASKS"
 
   generate:
     name: generate (${{ matrix.model }})

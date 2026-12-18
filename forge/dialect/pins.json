@@ -1,7 +1,7 @@
 {
   "flynnos": {
     "repo": "PlotNode-Field-Robotics/flynnos",
-    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "commit": "455da7de0218fcf74d812e86ef1ff6dfb889bb31",
     "note": "kora-core at this commit is the matcher under test; its tests/playbooks.rs is where the known fault lines come from.",
     "rust": "1.97.0"
   },

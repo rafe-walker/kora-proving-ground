@@ -9,8 +9,6 @@ name: forge-mutant-killers
 # may write: a DRAFT pull request to flynnos labelled `forge`, or, without the
 # token, an issue here. Nothing is ever merged by Forge. See forge/mutants/README.md.
 on:
-  push:
-    branches: [forge-mutant-killers]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC is 04:30 in Phoenix, Tuesday and Friday, after job A (02:30).
     - cron: "30 11 * * 2,5"
@@ -73,10 +71,10 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
-          IN_TARGETS: ${{ inputs.targets || 'signature' }}
+          IN_TARGETS: ${{ inputs.targets }}
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_COUNT: ${{ inputs.count || '4' }}
-          IN_SAMPLES: ${{ inputs.samples || '2' }}
+          IN_COUNT: ${{ inputs.count || '16' }}
+          IN_SAMPLES: ${{ inputs.samples || '4' }}
           IN_SHARD: ${{ inputs.shard }}
         run: |
           set -euo pipefail

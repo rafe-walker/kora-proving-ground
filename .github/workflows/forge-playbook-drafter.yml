@@ -9,6 +9,8 @@ name: forge-playbook-drafter
 # flynnos with FORGE_FLYNNOS_TOKEN, otherwise an issue here. Never merged by
 # itself. See forge/draft/README.md.
 on:
+  push:
+    branches: [forge-playbook-drafter]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Thursday is 04:30 in Phoenix.
     - cron: "30 11 * * 4"
@@ -58,7 +60,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_TARGETS: ${{ inputs.targets || '12' }}
+          IN_TARGETS: ${{ inputs.targets || '3' }}
           IN_DRAFTS: ${{ inputs.drafts || '2' }}
         run: |
           set -euo pipefail

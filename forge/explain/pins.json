@@ -1,7 +1,7 @@
 {
   "flynnos": {
     "repo": "PlotNode-Field-Robotics/flynnos",
-    "commit": "3e2385c91073c0c56ea3ccd054d0416f019a5bca",
+    "commit": "27b3afacb4642308cadd78f6aceaaaa8055445ad",
     "note": "Head of flynnos PR 801 (FT-1177: machine and failing part in Kora's explain prompt). Repin to the merge commit once it lands. The `kora` crate at this commit gives the prompt and checks the answer.",
     "rust": "1.97.0"
   }

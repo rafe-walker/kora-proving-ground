@@ -1,0 +1,233 @@
+name: forge-rule-builder
+
+# Forge job J: parser and scrubber-rule builder. Propose, then prove: pinned GGUF
+# models only *write* regexes (a parser for a log format, or a rule that hides a
+# secret kora-core's scrubber may miss). A plain program judges them on the regex
+# engine the scrubber uses: labelled examples must match, nothing clean may change
+# (job A's clean corpus included), and a timing fuzz must find no slow input. Only
+# the publish job may write: a draft PR to flynnos with FORGE_FLYNNOS_TOKEN,
+# otherwise an issue here. Never merged by itself. See forge/rules/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Saturday is 04:30 in Phoenix.
+    - cron: "30 11 * * 6"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      specs:
+        description: "Spec ids from forge/rules/specs.toml, comma separated (empty: all)"
+        required: false
+        default: ""
+      proposals:
+        description: "Asks per spec and model"
+        required: false
+        default: "3"
+      publish:
+        description: "Open the draft PR (or the fallback issue) when a rule was accepted"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-rule-builder
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      specs: ${{ steps.plan.outputs.specs }}
+      proposals: ${{ steps.plan.outputs.proposals }}
+      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      rust: ${{ steps.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_SPECS: ${{ inputs.specs }}
+          IN_PROPOSALS: ${{ inputs.proposals || '3' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.rules.plan --models "$IN_MODELS" --specs "$IN_SPECS" --proposals "$IN_PROPOSALS"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Build the rule checker (forge-rules) against kora-core
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git -C flynnos-src rev-parse HEAD)" = "$FLYNNOS_COMMIT"
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          cp flynnos-src/Cargo.lock forge/rules/filter/Cargo.lock
+          cargo "+$RUST" build --release --manifest-path forge/rules/filter/Cargo.toml
+          F=forge/rules/filter/target/release/forge-rules
+          # self-check: a good rule works, an invalid pattern is refused, the scrubber runs
+          python3 - <<'PY' > selfcheck.jsonl
+          import json
+          ex = [{"line": "vpn: passphrase=bluebird-paper-lamp ok", "secret": "bluebird-paper-lamp"}]
+          print(json.dumps({"op": "rule", "id": "good", "pattern": "(passphrase=)[a-z-]+", "replacement": "${1}<redacted>", "examples": ex, "benign": ["nothing here"]}))
+          print(json.dumps({"op": "rule", "id": "bad", "pattern": "(unclosed", "replacement": "x", "examples": ex, "benign": []}))
+          print(json.dumps({"op": "parse", "id": "parse", "pattern": "(?P<level>[A-Z]+) (?P<message>.*)", "groups": ["level", "message"], "examples": [{"line": "INFO started", "expect": {"level": "INFO", "message": "started"}}], "negatives": ["lower case"]}))
+          print(json.dumps({"op": "scrub", "id": "scrub", "lines": ["mail me at someone@example.org"]}))
+          PY
+          $F < selfcheck.jsonl | tee selfcheck.out
+          grep -q '"id":"good".*"compiled":true\|"compiled":true.*"id":"good"' selfcheck.out
+          grep -q '"id":"bad".*"compiled":false\|"compiled":false.*"id":"bad"' selfcheck.out
+          grep -q '"id":"parse"' selfcheck.out
+          grep -q '"scrubbed"' selfcheck.out
+          grep -q '"ok":true' selfcheck.out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-rules-build
+          path: forge/rules/filter/target/release/forge-rules
+          retention-days: 14
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: plan
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - name: Write regexes (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          SPECS: ${{ needs.plan.outputs.specs }}
+          PROPOSALS: ${{ needs.plan.outputs.proposals }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.rules.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --specs "$SPECS" --proposals "$PROPOSALS" --out gen-out --deadline-minutes 80
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-rules-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  judge:
+    needs: [plan, build, generate]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # No secrets, no token: it only reads artifacts and runs regexes on text.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-rules-build
+          path: prep-in
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-rules-gen-*
+          path: gen
+      - name: Judge
+        env:
+          RUN_ID: ${{ github.run_id }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          chmod +x prep-in/forge-rules
+          find gen -name proposals.jsonl | grep -q . || { echo "no model wrote any proposal" >&2; exit 1; }
+          python3 -m forge.rules.judge --proposals 'gen/**/proposals.jsonl' --filter prep-in/forge-rules \
+            --run-id "$RUN_ID" --flynnos-commit "$FLYNNOS_COMMIT" --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-rules
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: [plan, judge]
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that can write. issues: write covers the fallback issue here;
+    # the draft PR to flynnos uses the FORGE_FLYNNOS_TOKEN secret (Flynn creates it).
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-rules
+          path: forge-out
+      - name: Open the draft PR, or an issue without the token
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORGE_FLYNNOS_TOKEN: ${{ secrets.FORGE_FLYNNOS_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FLYNNOS_REPO: ${{ needs.plan.outputs.flynnos_repo }}
+          FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.rules.publish --out forge-out --repo "$REPO" --run-id "$RUN_ID" \
+            --run-url "$RUN_URL" --flynnos-repo "$FLYNNOS_REPO" --flynnos-commit "$FLYNNOS_COMMIT" \
+            | tee -a "$GITHUB_STEP_SUMMARY"

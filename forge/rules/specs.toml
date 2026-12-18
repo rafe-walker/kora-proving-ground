@@ -1,0 +1,130 @@
+# What a model is asked to build in job J. Every line is synthetic (made up for
+# this file); none comes from a real device.
+#
+# [[parser]]: a regex with named groups for a log format. Each example line
+#   must match and give exactly the `expect` values; each `negatives` line
+#   (another app's format) must not match.
+# [[scrub]]: a regex and a replacement that hide a secret in a format that
+#   kora-core's scrubber may miss. In each example the `secret` must be gone
+#   after the rule, and none of the `benign` lines (and none of job A's clean
+#   corpus) may be changed by it.
+
+[[parser]]
+id = "kvmd-style"
+about = "A KVM daemon (Python logging) line: date, time with comma milliseconds, level in brackets, logger name, message"
+groups = ["level", "logger", "message"]
+negatives = [
+  "Dec 17 12:00:01 host sshd[101]: Accepted publickey for admin",
+  "level=info msg=\"started\" component=web",
+  "plain words with no structure at all",
+]
+[[parser.examples]]
+line = "2026-12-17 12:00:01,123 [INFO ] kvmd.server: Listening on port 8080"
+expect = { level = "INFO", logger = "kvmd.server", message = "Listening on port 8080" }
+[[parser.examples]]
+line = "2026-12-17 12:00:02,456 [WARN ] kvmd.streamer: Stream restarted after 3 seconds"
+expect = { level = "WARN", logger = "kvmd.streamer", message = "Stream restarted after 3 seconds" }
+[[parser.examples]]
+line = "2026-12-17 12:00:03,001 [ERROR] kvmd.atx: Switch not responding"
+expect = { level = "ERROR", logger = "kvmd.atx", message = "Switch not responding" }
+[[parser.examples]]
+line = "2026-12-17 23:59:59,999 [DEBUG] kvmd.hid: report sent"
+expect = { level = "DEBUG", logger = "kvmd.hid", message = "report sent" }
+
+[[parser]]
+id = "gluetun-style"
+about = "A VPN client container line: date and time, a level word in capitals followed by a bracketed area, then the message"
+groups = ["level", "area", "message"]
+negatives = [
+  "2026-12-17 12:00:01,123 [INFO ] kvmd.server: Listening on port 8080",
+  "Dec 17 12:00:01 host kernel: usb 1-1: reset",
+  "no level here",
+]
+[[parser.examples]]
+line = "2026-12-17T12:00:01Z INFO [vpn] connected to the tunnel"
+expect = { level = "INFO", area = "vpn", message = "connected to the tunnel" }
+[[parser.examples]]
+line = "2026-12-17T12:00:02Z WARN [dns] upstream slow, retrying"
+expect = { level = "WARN", area = "dns", message = "upstream slow, retrying" }
+[[parser.examples]]
+line = "2026-12-17T12:00:03Z ERROR [healthcheck] unhealthy: no route"
+expect = { level = "ERROR", area = "healthcheck", message = "unhealthy: no route" }
+[[parser.examples]]
+line = "2026-12-17T12:00:04Z INFO [firewall] rules applied"
+expect = { level = "INFO", area = "firewall", message = "rules applied" }
+
+[[parser]]
+id = "arr-style"
+about = "A media-manager line: bracketed level, a dotted component, a pipe, then the message"
+groups = ["level", "component", "message"]
+negatives = [
+  "2026-12-17T12:00:01Z INFO [vpn] connected to the tunnel",
+  "something | else | entirely",
+  "Dec 17 12:00:01 host cron[5]: job done",
+]
+[[parser.examples]]
+line = "[Info] Indexer.Search|Found 12 releases"
+expect = { level = "Info", component = "Indexer.Search", message = "Found 12 releases" }
+[[parser.examples]]
+line = "[Warn] Download.Client|Client did not answer in time"
+expect = { level = "Warn", component = "Download.Client", message = "Client did not answer in time" }
+[[parser.examples]]
+line = "[Error] Disk.Space|Free space below threshold"
+expect = { level = "Error", component = "Disk.Space", message = "Free space below threshold" }
+[[parser.examples]]
+line = "[Debug] Queue.Item|Item 7 moved"
+expect = { level = "Debug", component = "Queue.Item", message = "Item 7 moved" }
+
+[[scrub]]
+id = "passphrase-words"
+about = "A passphrase of three or more plain words joined by hyphens, after the key name passphrase"
+benign = [
+  "service passphrase prompt shown to the user",
+  "passphrase policy requires four words",
+  "rotated the log file after midnight",
+]
+[[scrub.examples]]
+line = "vpn: passphrase=bluebird-paper-lamp accepted by the server"
+secret = "bluebird-paper-lamp"
+[[scrub.examples]]
+line = "wifi setup passphrase=quiet-river-stone-garden saved"
+secret = "quiet-river-stone-garden"
+[[scrub.examples]]
+line = "auth: passphrase=maple-cloud-train retry 2"
+secret = "maple-cloud-train"
+
+[[scrub]]
+id = "pin-code"
+about = "A numeric PIN of four to eight digits after the key name pin or pincode"
+benign = [
+  "pin 3 of the header is ground",
+  "usb port 1 pin layout loaded",
+  "processed 4821 items in 12 seconds",
+]
+[[scrub.examples]]
+line = "door controller: pin=482913 accepted"
+secret = "482913"
+[[scrub.examples]]
+line = "sim unlock pincode: 7731 sent to modem"
+secret = "7731"
+[[scrub.examples]]
+line = "keypad pin=90817462 cleared"
+secret = "90817462"
+
+[[scrub]]
+id = "wifi-psk-line"
+about = "A line from a network config where the key psk is followed by a quoted value"
+benign = [
+  "wpa_supplicant: psk lookup skipped for open network",
+  "psk mode selected for the new profile",
+  "network block removed",
+]
+[[scrub.examples]]
+line = "network={ ssid=\"homenet\" psk=\"correct horse battery\" }"
+secret = "correct horse battery"
+[[scrub.examples]]
+line = "wpa: ssid=\"guest\" psk=\"tea time 2026\" key_mgmt=WPA-PSK"
+secret = "tea time 2026"
+[[scrub.examples]]
+line = "iwd: added psk=\"sunny day walk\" for ssid=\"lab\""
+secret = "sunny day walk"

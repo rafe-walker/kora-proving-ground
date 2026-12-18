@@ -8,6 +8,8 @@ name: forge-rule-builder
 # the publish job may write: a draft PR to flynnos with FORGE_FLYNNOS_TOKEN,
 # otherwise an issue here. Never merged by itself. See forge/rules/README.md.
 on:
+  push:
+    branches: [forge-rule-builder]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Saturday is 04:30 in Phoenix.
     - cron: "30 11 * * 6"
@@ -57,8 +59,8 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_SPECS: ${{ inputs.specs }}
-          IN_PROPOSALS: ${{ inputs.proposals || '3' }}
+          IN_SPECS: ${{ inputs.specs || 'pin-code,kvmd-style' }}
+          IN_PROPOSALS: ${{ inputs.proposals || '2' }}
         run: |
           set -euo pipefail
           python3 -m forge.rules.plan --models "$IN_MODELS" --specs "$IN_SPECS" --proposals "$IN_PROPOSALS"

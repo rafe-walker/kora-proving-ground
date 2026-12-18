@@ -1,0 +1,10 @@
+{
+  "flynnos": {
+    "repo": "PlotNode-Field-Robotics/flynnos",
+    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "note": "kora-core's scrubber is the baseline a new rule is applied after; the regex crate in its tree is the engine rules run on (linear time).",
+    "rust": "1.97.0"
+  },
+  "fuzz_ms": 250,
+  "size_limit_bytes": 2097152
+}

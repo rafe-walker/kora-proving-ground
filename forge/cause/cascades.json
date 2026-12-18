@@ -1,0 +1,69 @@
+[
+ {"id": "usb-drop", "title": "The TV drive drops off USB", "cause": 0, "lines": [
+  {"source": "kmsg", "message": "usb 2-1: USB disconnect, device number 4"},
+  {"source": "kmsg", "message": "Buffer I/O error on dev sdb1, logical block 8, lost async page write"},
+  {"source": "journal", "message": "mnt-tv.mount: Unmounted /mnt/tv"},
+  {"source": "docker", "message": "container jellyfin: ffmpeg exited with code 254, input file not found"},
+  {"source": "docker", "message": "container sonarr: series folder /tv/Show is missing"}]},
+ {"id": "undervoltage-chain", "title": "A power supply sags and the Pi misbehaves", "cause": 0, "lines": [
+  {"source": "kmsg", "message": "hwmon hwmon1: Undervoltage detected!"},
+  {"source": "kmsg", "message": "usb 1-1.2: reset high-speed USB device number 3 using dwc_otg"},
+  {"source": "kmsg", "message": "mmc0: Timeout waiting for hardware interrupt"},
+  {"source": "journal", "message": "octoprint: serial connection lost, print paused"},
+  {"source": "journal", "message": "pikvm kvmd: HID device did not answer"}]},
+ {"id": "dns-down", "title": "The local DNS resolver dies", "cause": 0, "lines": [
+  {"source": "journal", "message": "unbound.service: Main process exited, code=killed, status=9/KILL"},
+  {"source": "journal", "message": "pihole-FTL: no upstream answered for 30 seconds"},
+  {"source": "docker", "message": "container homeassistant: name resolution failed for api.weather.example"},
+  {"source": "docker", "message": "container sonarr: indexer search failed: Temporary failure in name resolution"},
+  {"source": "journal", "message": "chronyd: Can't synchronise: no selectable sources"}]},
+ {"id": "disk-full-db", "title": "A full disk breaks the database and the web app", "cause": 0, "lines": [
+  {"source": "metrics", "message": "disk used_pct reaches 100 on /var/lib/postgresql"},
+  {"source": "journal", "message": "postgres: PANIC could not write to file pg_wal: No space left on device"},
+  {"source": "journal", "message": "postgresql.service: Failed with result 'exit-code'"},
+  {"source": "docker", "message": "container webapp: connection refused to database on port 5432"},
+  {"source": "docker", "message": "container webapp: health check failed 3 times"}]},
+ {"id": "bad-config-push", "title": "A bad configuration is deployed and services fail one by one", "cause": 0, "lines": [
+  {"source": "journal", "message": "deploy: wrote /etc/proxy/upstreams.conf (3 lines changed)"},
+  {"source": "journal", "message": "nginx: [emerg] unknown directive \"upstreem\" in /etc/proxy/upstreams.conf:2"},
+  {"source": "journal", "message": "nginx.service: Failed with result 'exit-code'"},
+  {"source": "docker", "message": "container grafana: GET http://proxy/ failed: connection refused"},
+  {"source": "journal", "message": "uptime-check: site https://home.example is DOWN"}]},
+ {"id": "vpn-container", "title": "The VPN container unhealthy and the downloaders stall", "cause": 0, "lines": [
+  {"source": "docker", "message": "container gluetun: healthcheck failed: no route to the tunnel endpoint"},
+  {"source": "docker", "message": "container qbittorrent: no network, all torrents stalled"},
+  {"source": "docker", "message": "container sonarr: download client qbittorrent is unavailable"},
+  {"source": "docker", "message": "container radarr: download client qbittorrent is unavailable"}]},
+ {"id": "mount-first", "title": "A network mount fails and the app that reads it errors", "cause": 0, "lines": [
+  {"source": "kmsg", "message": "CIFS: VFS: cifs_mount failed w/return code = -113"},
+  {"source": "journal", "message": "nas-media.mount: Mount process finished, but there is no mount."},
+  {"source": "journal", "message": "jellyfin: library scan failed: path /mnt/nas is empty"},
+  {"source": "docker", "message": "container sonarr: root folder /mnt/nas/tv is not accessible"}]},
+ {"id": "cert-expiry", "title": "A certificate expires and clients fail", "cause": 0, "lines": [
+  {"source": "journal", "message": "certbot: certificate for home.example expired 2 hours ago"},
+  {"source": "docker", "message": "container homeassistant: SSL: CERTIFICATE_VERIFY_FAILED talking to mqtt.home.example"},
+  {"source": "journal", "message": "mosquitto: client sensor-12 disconnected: tls handshake failure"},
+  {"source": "journal", "message": "mosquitto: client sensor-14 disconnected: tls handshake failure"}]},
+ {"id": "oom-chain", "title": "A memory leak makes the kernel kill things", "cause": 0, "lines": [
+  {"source": "metrics", "message": "memory used_pct reaches 97 and swap is full"},
+  {"source": "kmsg", "message": "Out of memory: Killed process 4412 (postgres) total-vm:4096000kB"},
+  {"source": "journal", "message": "postgresql.service: Main process exited, code=killed, status=9/KILL"},
+  {"source": "docker", "message": "container webapp: database connection lost, retrying"},
+  {"source": "journal", "message": "uptime-check: site https://app.example is DOWN"}]},
+ {"id": "clock-skew", "title": "The clock jumps and token checks fail", "cause": 0, "lines": [
+  {"source": "network", "message": "clock offset 3600 seconds exceeds 1 seconds"},
+  {"source": "journal", "message": "vaultwarden: token not valid yet, issued in the future"},
+  {"source": "docker", "message": "container homeassistant: authentication failed: token expired"},
+  {"source": "journal", "message": "sshd: Failed publickey for admin: certificate not yet valid"}]},
+ {"id": "smart-then-fs", "title": "A dying disk shows SMART warnings, then filesystem errors", "cause": 0, "lines": [
+  {"source": "smart", "message": "SMART: Reallocated_Sector_Ct raw value rose from 8 to 96"},
+  {"source": "kmsg", "message": "ata3.00: failed command: READ FPDMA QUEUED"},
+  {"source": "kmsg", "message": "EXT4-fs error (device sdc1): ext4_find_entry: reading directory lblock 0"},
+  {"source": "kmsg", "message": "EXT4-fs (sdc1): Remounting filesystem read-only"},
+  {"source": "docker", "message": "container nextcloud: cannot write to /data: read-only file system"}]},
+ {"id": "update-broke-service", "title": "An unattended upgrade replaces a library and a service stops", "cause": 1, "lines": [
+  {"source": "journal", "message": "uptime-check: http://printer-queue:631 is DOWN"},
+  {"source": "packages", "message": "unattended-upgrades: upgraded libssl3 3.0.11 to 3.0.13"},
+  {"source": "journal", "message": "cups.service: Main process exited, code=exited, status=127/n/a"},
+  {"source": "journal", "message": "cupsd: error while loading shared libraries: libssl.so.3 version mismatch"}]}
+]

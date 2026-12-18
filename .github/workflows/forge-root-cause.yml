@@ -7,6 +7,8 @@ name: forge-root-cause
 # measured second opinion next to Kora's dependency maps. Only the publish job
 # may write: one rolling issue. See forge/cause/README.md.
 on:
+  push:
+    branches: [forge-root-cause]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Tuesday is 04:30 in Phoenix.
     - cron: "30 11 * * 2"
@@ -48,7 +50,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_ASKS: ${{ inputs.asks || '3' }}
+          IN_ASKS: ${{ inputs.asks || '2' }}
         run: |
           set -euo pipefail
           python3 -m forge.cause.plan --models "$IN_MODELS" --asks "$IN_ASKS"

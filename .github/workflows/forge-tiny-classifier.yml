@@ -8,6 +8,8 @@ name: forge-tiny-classifier
 # Only the publish job may write: a draft PR to flynnos with FORGE_FLYNNOS_TOKEN,
 # otherwise an issue here. Never merged by itself. See forge/classify/README.md.
 on:
+  push:
+    branches: [forge-tiny-classifier]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Friday is 04:30 in Phoenix.
     - cron: "30 11 * * 5"
@@ -51,7 +53,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_LIMIT: ${{ inputs.limit || '0' }}
+          IN_LIMIT: ${{ inputs.limit || '120' }}
         run: |
           set -euo pipefail
           python3 -m forge.classify.plan --models "$IN_MODELS" --limit "$IN_LIMIT"

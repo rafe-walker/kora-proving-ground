@@ -1,0 +1,186 @@
+name: forge-source-mining
+
+# Forge job L: source mining. Pinned open-source files (checked against their git
+# blob ids) are cut into windows that hold log calls; a pinned model lists the log
+# message formats it sees. A plain program keeps a format only if it appears
+# literally on the line the model cited, inside a quoted string: no model grades
+# anything. Only the publish job may write: one rolling issue. See forge/mine/README.md.
+on:
+  schedule:
+    # 11:30 UTC on Wednesday is 04:30 in Phoenix.
+    - cron: "30 11 * * 3"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
+        required: false
+        default: "qwen35-4b"
+      windows:
+        description: "Windows read per source file"
+        required: false
+        default: "12"
+      publish:
+        description: "Update the rolling evidence issue"
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: forge-source-mining
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      windows: ${{ steps.plan.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
+          IN_WINDOWS: ${{ inputs.windows || '12' }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.mine.plan --models "$IN_MODELS" --windows "$IN_WINDOWS"
+
+  fetch:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned open-source files (git blob ids checked)
+        run: |
+          set -euo pipefail
+          python3 -m forge.mine.fetch --out src
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-mine-src
+          path: src/
+          retention-days: 14
+
+  generate:
+    name: generate (${{ matrix.model }})
+    needs: [plan, fetch]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore the cached model
+        if: matrix.cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models/${{ matrix.file }}
+          key: forge-gguf-${{ matrix.sha256 }}
+      - name: Download llama.cpp and the model (sha256 checked)
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.scrub_redteam.fetch llama --dest llama-bin
+          python3 -m forge.scrub_redteam.fetch model --id "$MODEL" --dest models
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-mine-src
+          path: src
+      - name: Mine log formats (model output is data only)
+        env:
+          MODEL: ${{ matrix.model }}
+          FILE: ${{ matrix.file }}
+          WINDOWS: ${{ needs.plan.outputs.windows }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.mine.generate --model "$MODEL" --server llama-bin/llama-server \
+            --gguf "models/$FILE" --src src --windows "$WINDOWS" --out gen-out --deadline-minutes 80
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-mine-gen-${{ matrix.model }}
+          path: gen-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+
+  judge:
+    needs: [plan, fetch, generate]
+    if: ${{ !cancelled() && needs.generate.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # No secrets, no token: it only reads artifacts and compares strings.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-mine-src
+          path: src
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: forge-mine-gen-*
+          path: gen
+      - name: Judge
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          find gen -name mined.jsonl | grep -q . || { echo "the model read no window" >&2; exit 1; }
+          python3 -m forge.mine.judge --src src --mined 'gen/**/mined.jsonl' --run-id "$RUN_ID" --out forge-out
+          cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-board-mine
+          path: forge-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  publish:
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result == 'success' && (github.event_name == 'schedule' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that writes, and only one rolling issue.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-board-mine
+          path: forge-out
+      - name: Update the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 -m forge.mine.publish --out forge-out --repo "$REPO" --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"

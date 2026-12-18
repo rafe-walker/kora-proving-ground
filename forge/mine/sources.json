@@ -1,0 +1,13 @@
+{
+  "note": "Open-source files, pinned by commit; the blob id is git's own hash of the file, checked after download. Public code only.",
+  "sources": [
+    {"name": "linux-usb-hub", "repo": "torvalds/linux", "commit": "d0d767939b4e8d581e6f4947b8b223282b99b8b1",
+     "path": "drivers/usb/core/hub.c", "blob": "199d3f535a89154fef0ef67a17e28177a754ed73", "size": 192426},
+    {"name": "systemd-mount", "repo": "systemd/systemd", "commit": "52ea5c85279cfa355de62d4523cac9afdd876ecb",
+     "path": "src/core/mount.c", "blob": "7e460d796be1570c3223230839b39b1a290755a4", "size": 93646},
+    {"name": "homeassistant-core", "repo": "home-assistant/core", "commit": "6808b1c6ed8a41971f50e9ab49cfdc79d48ae3d2",
+     "path": "homeassistant/core.py", "blob": "150a1be6de585e4668013e14758f591a64304fb6", "size": 107941},
+    {"name": "sonarr-download", "repo": "Sonarr/Sonarr", "commit": "5c6c271fdabaf3f6dda17511672f1f2ad7596ec5",
+     "path": "src/NzbDrone.Core/Download/DownloadService.cs", "blob": "f846cfa0bde506d5d39d6a6f32e4fff0be169d8e", "size": 8896}
+  ]
+}

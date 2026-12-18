@@ -6,6 +6,8 @@ name: forge-source-mining
 # literally on the line the model cited, inside a quoted string: no model grades
 # anything. Only the publish job may write: one rolling issue. See forge/mine/README.md.
 on:
+  push:
+    branches: [forge-source-mining]  # TEMPORARY: first smoke run, removed before merge
   schedule:
     # 11:30 UTC on Wednesday is 04:30 in Phoenix.
     - cron: "30 11 * * 3"
@@ -47,7 +49,7 @@ jobs:
       - id: plan
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
-          IN_WINDOWS: ${{ inputs.windows || '12' }}
+          IN_WINDOWS: ${{ inputs.windows || '2' }}
         run: |
           set -euo pipefail
           python3 -m forge.mine.plan --models "$IN_MODELS" --windows "$IN_WINDOWS"

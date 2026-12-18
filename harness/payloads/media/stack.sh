@@ -31,9 +31,11 @@ pull_all() {
   local img pids=() rc=0
   for img in $(images); do
     (
-      for i in 1 2 3 4; do
+      # ghcr.io failed every pull for over a minute on 2026-12-17; back
+      # off for about five minutes in all before giving up.
+      for i in 1 2 3 4 5 6; do
         docker pull -q "$img" >/dev/null 2>&1 && exit 0
-        sleep $((i * 5))
+        sleep $((i * 15))
       done
       echo "could not pull $img" >&2
       exit 1

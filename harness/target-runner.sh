@@ -10,8 +10,17 @@ t_up() {
   sudo mkdir -p "$PG_REMOTE_OUT"
   local pkgs=(stress-ng)
   if [[ -n ${PG_PACKAGES:-} ]]; then read -r -a extra <<<"$PG_PACKAGES" && pkgs+=("${extra[@]}"); fi
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq "${pkgs[@]}" >/dev/null
+  # A third-party list on the runner image (packages.microsoft.com gave 403
+  # on 2026-12-16) can fail `apt-get update` while the Ubuntu archive is
+  # fine. Retry, then go on: install fails by itself if a package is
+  # really unreachable.
+  local i
+  for i in 1 2 3; do
+    sudo apt-get update -qq && break
+    log "apt-get update failed (try $i of 3)"
+    sleep $((i * 10))
+  done
+  sudo apt-get install -y -qq -o DPkg::Lock::Timeout=300 "${pkgs[@]}" >/dev/null
 }
 
 # Run a shell snippet as root on the target, with a time cap.

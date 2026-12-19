@@ -1,7 +1,7 @@
 {
   "flynnos": {
     "repo": "PlotNode-Field-Robotics/flynnos",
-    "commit": "c90352c6f3f0e83b5dc16d73c94fb6648872fb17",
+    "commit": "defb20d76e836f39ec403779d5a6983171bf325c",
     "note": "The code whose tests are strengthened. A mutant task only matches this exact commit.",
     "rust": "1.97.0"
   },

@@ -9,6 +9,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -219,6 +220,21 @@ class FlynnosRefTests(unittest.TestCase):
             self.assertEqual(R.main(["build-failed", "--dir", td, "--job", "forge-x", "--sha", self.HEAD,
                                      "--source", "main"]), 0)
             self.assertEqual(json.loads((Path(td) / "build-failed.json").read_text())["result"], "build_failed")
+
+    def test_resolve_with_and_without_a_rust_pin(self):
+        with tempfile.TemporaryDirectory() as td:
+            for pin, want in (({"repo": "owner/repo", "commit": self.PIN}, False),
+                              ({"repo": "owner/repo", "commit": self.PIN, "rust": "1.90.0"}, True)):
+                p = Path(td) / "pins.json"
+                p.write_text(json.dumps({"flynnos": pin}))
+                out = Path(td) / "out.txt"
+                out.write_text("")
+                with unittest.mock.patch.dict("os.environ", {"GITHUB_OUTPUT": str(out), "EVENT_NAME": "workflow_dispatch",
+                                                             "IN_FLYNNOS_REF": "", "GITHUB_STEP_SUMMARY": ""}):
+                    self.assertEqual(R.main(["resolve", "--pins", str(p), "--job", "forge-x"]), 0)
+                text = out.read_text()
+                self.assertIn(f"flynnos_commit={self.PIN}", text)
+                self.assertEqual("rust=1.90.0" in text, want)
 
 
 if __name__ == "__main__":

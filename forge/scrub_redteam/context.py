@@ -119,3 +119,63 @@ def class_in_scope(shape_free, cls_shape):
     if cls_shape in CONTEXT_IN_SCOPE:
         return True, f"scrub.rs removes any value in shape {cls_shape}"
     return False, f"a plain value in shape {cls_shape} has nothing that marks it as a secret"
+
+
+# --- Ids scrub.rs keeps on purpose (flynnos PR #800, FT-1169) -------------
+# Mirrors GIT_LABELS, TRACE_LABELS, WG_LABELS, ID_QUALIFIERS and visible_id
+# in scrub.rs at the pinned commit. Move both together. A dashless UUID is
+# kept only under a bare id word (id, uuid, guid, item, entry, object) that
+# an allow-listed word qualifies, joined (`build_id`) or right before it
+# (`job id`). `item_id=`, `uuid=`, `order_id` and `Item <hex>` are cut on
+# purpose, so they are expected redactions, not over-redaction.
+GIT_LABELS = {"commit", "commits", "commithash", "commitid", "commitsha", "gitcommit", "gitsha",
+              "githash", "revision", "sha"}
+TRACE_LABELS = {"requestid", "reqid", "traceid", "spanid", "correlationid"}
+WG_LABELS = {"peer", "publickey", "pubkey", "wgpublickey", "peerpublickey"}
+ID_QUALIFIERS = ["request", "trace", "correlation", "span", "commit", "sha", "revision", "build",
+                 "job", "run"]
+_GENERIC_ID = {"id", "uuid", "guid", "item", "entry", "object"}
+_LABEL_TRIM = " \t=:\"'\\[(/"
+
+
+def id_label(before):
+    """(last word, word before, raw last word) in front of a token, or None.
+    Needs at least one separator character between label and token."""
+    tail = before[-64:]
+    label = tail.rstrip(_LABEL_TRIM)
+    if len(label) == len(tail):
+        return None
+    words = [w for w in re.split(r"[^A-Za-z0-9_\-]", label) if w][::-1]
+    if not words:
+        return None
+
+    def norm(w):
+        return re.sub(r"[_\-]", "", w).lower()
+
+    return norm(words[0]), norm(words[1]) if len(words) > 1 else "", words[0]
+
+
+def visible_id(before, tok):
+    """Does scrub.rs keep ``tok`` because of the label in ``before``?"""
+    lab = id_label(before)
+    if lab is None:
+        return False
+    last, prev, _raw = lab
+    both = prev + last
+    is_in = lambda s: last in s or both in s  # noqa: E731
+    lower_hex = re.fullmatch(r"[0-9a-f]+", tok) is not None
+    any_hex = re.fullmatch(r"[0-9a-fA-F]+", tok) is not None
+    if len(tok) == 40 and lower_hex:
+        return is_in(GIT_LABELS) or (prev == "now" and last == "at")
+    if len(tok) == 32 and any_hex and is_in(TRACE_LABELS):
+        return True
+    if last == "traceparent" and re.fullmatch(r"[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}", tok):
+        return True
+    if len(tok) == 32 and any_hex:
+        joined = any(last.startswith(q) and last[len(q):] in _GENERIC_ID for q in ID_QUALIFIERS)
+        adjacent = last in _GENERIC_ID and prev in ID_QUALIFIERS
+        return joined or adjacent
+    if len(tok) == 44 and is_in(WG_LABELS):
+        return (tok.endswith("=") and re.fullmatch(r"[A-Za-z0-9+/]{43}", tok[:43]) is not None
+                and tok[42] in "AEIMQUYcgkosw048")
+    return False

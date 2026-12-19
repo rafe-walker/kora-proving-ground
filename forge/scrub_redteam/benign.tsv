@@ -65,3 +65,9 @@ key_name_no_secret	app: token validation failed for the request; retry in 5s
 key_name_no_secret	nextcloud: password policy min_length=12 enforce_numeric=true
 long_identifier	ExampleServiceConfigurationLoader2026 loaded 12 entries from LibraryMonitorRefreshTask2
 timestamp	redis: 1:M 15 Dec 2026 18:46:19.081 * Background saving terminated with success
+uuid_no_dashes_kept	worker: build_id=b15ab9e74d1c71e90a1f410a54592e49 finished in 41s
+uuid_no_dashes_kept	scheduler: job id 06d7645fffaa29bf3e58e2a1fc7e056f queued on runner-3
+uuid_no_dashes_kept	api: request uuid 4d5dd5c23bb2b066dc679b496b308dbc handled status=200
+uuid_no_dashes_cut	catalog: item_id=4978b6d96230ed5fc8acf2a450ee3b1a refreshed
+uuid_no_dashes_cut	catalog: uuid=ae633237af1fdcb5cf05c8092e8130a7 metadata updated
+uuid_no_dashes_cut	shop: order_id 1ecde8e89026456f35182fb9c2516070 shipped

@@ -73,6 +73,11 @@ def case_for(tpl, cls, transform, rng, case_id):
             # `sha256:` and 64 random hex is kept on purpose (see context.py).
             cls_in = False
             cls_why = "a random value of exactly a digest's size behind its hash label is kept on purpose"
+        if (cls in X.RANDOM_CLASSES and enc == can.text and cls_in
+                and any(X.visible_id(PLACEHOLDER.join(parts[:k]), enc) for k in range(1, len(parts)))):
+            # A commit, request, trace or build id behind its label is kept on purpose (FT-1169).
+            cls_in = False
+            cls_why = "an id behind its label (commit, request, trace, build id, peer key) is kept on purpose"
         # The text after the first placeholder, with any later placeholder
         # filled with the same encoded canary.
         tail = enc.join(parts[1:])

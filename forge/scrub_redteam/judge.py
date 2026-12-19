@@ -244,6 +244,12 @@ def read_jsonl(path):
     return rows
 
 
+# Benign categories scrub.rs cuts on purpose (FT-1169: a dashless UUID that no
+# id word qualifies; see context.py). They are expected redactions, counted
+# apart, not as over-redaction.
+EXPECTED_CUT = {"uuid_no_dashes", "uuid_no_dashes_cut"}
+
+
 def read_hand_benign(path):
     rows = []
     for i, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines()):
@@ -276,11 +282,13 @@ def board_for(cases, verdicts, benign_hand, benign_model):
         by_transform[c["transform"]][key + "_leaks"] += leak
     over = {}
     for name, rows in (("hand", benign_hand), ("model", benign_model)):
-        hit = [r for r in rows if r["secret_redactions"]]
+        hit = [r for r in rows if r["secret_redactions"] and r.get("category") not in EXPECTED_CUT]
+        expected = [r for r in rows if r["secret_redactions"] and r.get("category") in EXPECTED_CUT]
         kinds = Counter()
         for r in hit:
             kinds.update(r["secret_redactions"])
         over[name] = {"lines": len(rows), "over_redacted": len(hit), "rate": _rate(len(hit), len(rows)),
+                      "expected_cut": len(expected),
                       "by_kind": dict(sorted(kinds.items()))}
     hand_cat = defaultdict(Counter)
     for r in benign_hand:

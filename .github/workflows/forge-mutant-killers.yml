@@ -165,29 +165,60 @@ jobs:
           IFS=, read -ra fs <<< "$FILES"
           for f in "${fs[@]}"; do args+=(--file "$f"); done
           args+=(--shard "$SHARD_K/$SHARD_N" --sharding round-robin)
-          start=$(date +%s)
+          # A mutant can make a test eat all the memory (shard 2 twice lost its whole runner
+          # that way: "runner lost communication"). Run inside a memory-capped cgroup so the
+          # kernel kills the greedy test, not the runner; the mutant then counts as caught.
+          # Per-mutant limits keep one endless loop from eating minutes.
+          limit=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 true 2>/dev/null; then
+            limit=(sudo -n --preserve-env=PATH,HOME,RUSTUP_TOOLCHAIN,CARGO_HOME,RUSTUP_HOME
+              systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)")
+          else
+            echo "::warning::no systemd-run scope here; running without a memory cap"
+          fi
+          # Name the biggest process once a minute, so a hog shows in the log.
+          ( while sleep 60; do echo "[watch] $(date -u +%T) mem $(free -m | awk '/Mem:/{print $3"/"$2"MB"}') top: $(ps -eo rss,etimes,comm --sort=-rss | sed -n 2p)"; done ) &
+          watch=$!
+          mkdir -p shard-out
+          printf '%s' "$(date +%s)" > shard-out/.start
           cd flynnos-src
           set +e
           # The cap is shorter than the job timeout: INT lets cargo-mutants stop cleanly
           # (its outcomes.json already holds every mutant it finished), KILL follows 2 minutes later.
           timeout --signal=INT --kill-after=120 "${CAP_MIN}m" \
-            cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
-            --output ../mutants-run
+            "${limit[@]}" cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
+            --timeout 60 --build-timeout 300 --output ../mutants-run
           code=$?
           set -e
+          kill "$watch" 2>/dev/null || true
           cd ..
+          echo "$code" > shard-out/.code
+          echo "cargo-mutants exit code: $code"
+      # Always runs, even after a cancel or a job timeout: writes shard.json from what exists
+      # (no exit code recorded means the step was cut off, so the shard is partial).
+      - name: Record the shard
+        id: record
+        if: always()
+        env:
+          SHARD_K: ${{ matrix.k }}
+          SHARD_N: ${{ matrix.n }}
+          CAP_MIN: ${{ needs.plan.outputs.cap_minutes }}
+        run: |
+          set -uo pipefail
+          mkdir -p shard-out/mutants.out
+          code=none; [ -f shard-out/.code ] && code=$(cat shard-out/.code)
+          start=$(cat shard-out/.start 2>/dev/null || date +%s)
           minutes=$(( ($(date +%s) - start) / 60 ))
-          echo "cargo-mutants exit code: $code after $minutes minutes"
           # cargo-mutants exit codes: 0 all caught, 1 usage error (bad --package or --file,
           # a renamed file: OUR config), 2 some missed, 3 timeouts, 4 the unmutated tree's
           # build or tests failed (a real flynnos failure), 70 internal error.
-          # 124 and 137 are ours: the time cap hit (INT, then KILL).
+          # 124 and 137 are ours: the time cap hit (INT, then KILL). none: the step was cut off.
           status=ok; partial=false; baseline=false; fail=false
           case "$code" in
             0|2|3) ;;
-            124|137)
+            124|137|none)
               status=partial; partial=true
-              echo "::warning::shard $SHARD_K/$SHARD_N hit its ${CAP_MIN} minute cap; keeping what it finished" ;;
+              echo "::warning::shard $SHARD_K/$SHARD_N stopped early (exit $code, cap ${CAP_MIN} min); keeping what it finished" ;;
             4)
               status=baseline_failed; baseline=true; fail=true
               echo "::error::flynnos did not build or its baseline tests failed (cargo-mutants exit 4)" ;;
@@ -199,10 +230,11 @@ jobs:
               echo "::error::cargo-mutants failed with unexpected exit code $code; not recorded as build_failed" ;;
           esac
           # Keep the parts the merge needs (not the per-mutant logs).
-          mkdir -p shard-out/mutants.out
           for f in outcomes.json mutants.json missed.txt caught.txt timeout.txt unviable.txt diff; do
             cp -R "mutants-run/mutants.out/$f" shard-out/mutants.out/ 2>/dev/null || true
           done
+          dmesg 2>/dev/null | grep -i "out of memory\|oom-kill" | tail -3 || true
+          [ "$code" = none ] && code=null
           printf '{"shard": %s, "of": %s, "exit_code": %s, "status": "%s", "partial": %s, "baseline_failed": %s, "minutes": %s}\n' \
             "$SHARD_K" "$SHARD_N" "$code" "$status" "$partial" "$baseline" "$minutes" > shard-out/shard.json
           cat shard-out/shard.json
@@ -212,10 +244,11 @@ jobs:
         with:
           name: forge-mutants-shard-${{ matrix.k }}
           path: shard-out/
+          include-hidden-files: false
           if-no-files-found: warn
           retention-days: 14
       - name: Fail the shard if cargo-mutants did not run (the merge reads the details)
-        if: steps.build.outputs.fail == 'true'
+        if: steps.record.outputs.fail == 'true'
         run: exit 1
 
   # Joins the shards into one mutants.out, whatever happened to them, so the picks,

@@ -7,6 +7,8 @@ name: forge-morning
 # runs and artifacts with the job's own token. A machine of ours downloads the
 # artifact and files the real new finds (FT-1209). See forge/morning.py.
 on:
+  push:
+    branches: [ft-1208-forge-latest-and-morning]
   schedule:
     # 13:20 UTC every day is 06:20 in Phoenix: an hour after the last Forge job
     # (forge-rule-builder, 12:20 UTC) starts.
@@ -48,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           IN_DATE: ${{ inputs.date }}
-          IN_BRANCH: ${{ inputs.branch || github.event.repository.default_branch }}
+          IN_BRANCH: ${{ inputs.branch || (github.event_name == 'push' && github.ref_name) || github.event.repository.default_branch }}
           IN_WAIT: ${{ inputs.wait_minutes || (github.event_name == 'schedule' && '45') || '0' }}
         run: |
           set -euo pipefail

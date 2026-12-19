@@ -13,6 +13,10 @@ on:
     - cron: "20 12 * * *"
   workflow_dispatch:
     inputs:
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
         required: false
@@ -47,8 +51,9 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       specs: ${{ steps.plan.outputs.specs }}
       proposals: ${{ steps.plan.outputs.proposals }}
-      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
-      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
+      flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
       rust: ${{ steps.plan.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +67,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m forge.rules.plan --models "$IN_MODELS" --specs "$IN_SPECS" --proposals "$IN_PROPOSALS"
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/rules/pins.json
+          job: forge-rule-builder
+          ref-input: ${{ inputs.flynnos_ref }}
 
   build:
     needs: plan
@@ -81,6 +92,7 @@ jobs:
           path: flynnos-src
           persist-credentials: false
       - name: Build the rule checker (forge-rules) against kora-core
+        id: build
         env:
           RUST: ${{ needs.plan.outputs.rust }}
           FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
@@ -106,6 +118,13 @@ jobs:
           grep -q '"id":"parse"' selfcheck.out
           grep -q '"scrubbed"' selfcheck.out
           grep -q '"ok":true' selfcheck.out
+      - name: Record that flynnos did not build
+        if: failure() && steps.build.outcome == 'failure'
+        uses: ./.github/actions/build-failed
+        with:
+          job: forge-rule-builder
+          sha: ${{ needs.plan.outputs.flynnos_commit }}
+          source: ${{ needs.plan.outputs.flynnos_source }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forge-rules-build
@@ -191,6 +210,14 @@ jobs:
           python3 -m forge.rules.judge --proposals 'gen/**/proposals.jsonl' --filter prep-in/forge-rules \
             --run-id "$RUN_ID" --flynnos-commit "$FLYNNOS_COMMIT" --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the tested flynnos sha
+        if: always()
+        env:
+          JOB: forge-rule-builder
+          SHA: ${{ needs.plan.outputs.flynnos_commit }}
+          SOURCE: ${{ needs.plan.outputs.flynnos_source }}
+          RESULT: ${{ job.status }}
+        run: python3 -m forge.flynnos_ref stamp --dir forge-out --job "$JOB" --sha "$SHA" --source "$SOURCE" --result "$RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

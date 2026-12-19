@@ -13,6 +13,10 @@ on:
     - cron: "20 11 * * *"
   workflow_dispatch:
     inputs:
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
         required: false
@@ -42,8 +46,9 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       limit: ${{ steps.plan.outputs.limit }}
-      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
-      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
+      flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +60,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m forge.classify.plan --models "$IN_MODELS" --limit "$IN_LIMIT"
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/classify/pins.json
+          job: forge-tiny-classifier
+          ref-input: ${{ inputs.flynnos_ref }}
 
   prep:
     needs: plan
@@ -170,6 +181,14 @@ jobs:
           python3 -m forge.classify.judge --prep prep-in --labels 'gen/**/labels.jsonl' \
             --tinyclass forge/classify/tinyclass/target/release/tinyclass --run-id "$RUN_ID" --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the tested flynnos sha
+        if: always()
+        env:
+          JOB: forge-tiny-classifier
+          SHA: ${{ needs.plan.outputs.flynnos_commit }}
+          SOURCE: ${{ needs.plan.outputs.flynnos_source }}
+          RESULT: ${{ job.status }}
+        run: python3 -m forge.flynnos_ref stamp --dir forge-out --job "$JOB" --sha "$SHA" --source "$SOURCE" --result "$RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

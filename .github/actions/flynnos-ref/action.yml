@@ -1,0 +1,42 @@
+name: flynnos-ref
+description: >-
+  Pick the flynnos commit a Forge job tests: the head of main on a scheduled run,
+  the sha in pins.json on a plain dispatch, or the flynnos_ref input if given.
+  Needs the kp repo checked out first. Writes the sha to the job summary.
+inputs:
+  pins:
+    description: Path of the pins.json that holds the flynnos repo, pinned commit and rust version
+    required: true
+  job:
+    description: Workflow name, for the summary
+    required: true
+  ref-input:
+    description: The flynnos_ref dispatch input (empty when not given)
+    required: false
+    default: ""
+outputs:
+  flynnos_repo:
+    description: owner/name of the flynnos repo
+    value: ${{ steps.resolve.outputs.flynnos_repo }}
+  flynnos_commit:
+    description: Full sha to test
+    value: ${{ steps.resolve.outputs.flynnos_commit }}
+  flynnos_source:
+    description: pin, main or ref
+    value: ${{ steps.resolve.outputs.flynnos_source }}
+  rust:
+    description: Rust version from the pins file
+    value: ${{ steps.resolve.outputs.rust }}
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        IN_FLYNNOS_REF: ${{ inputs.ref-input }}
+        PINS: ${{ inputs.pins }}
+        JOB: ${{ inputs.job }}
+      run: |
+        set -euo pipefail
+        python3 -m forge.flynnos_ref resolve --pins "$PINS" --job "$JOB"

@@ -16,6 +16,10 @@ on:
     - cron: "20 10 * * *"
   workflow_dispatch:
     inputs:
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b,qwen35-9b); several make a scoreboard"
         required: false
@@ -45,8 +49,9 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       asks: ${{ steps.plan.outputs.asks }}
-      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
-      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
+      flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
       rust: ${{ steps.plan.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +64,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m forge.explain.plan --models "$IN_MODELS" --asks "$IN_ASKS"
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/explain/pins.json
+          job: forge-explain-lab
+          ref-input: ${{ inputs.flynnos_ref }}
 
   prep:
     # Builds Kora's own explain prompt and answer check (the `kora` crate of the flynnos repo at the
@@ -80,6 +91,7 @@ jobs:
           path: flynnos-src
           persist-credentials: false
       - name: Build Kora's explain filter (forge-explain)
+        id: build
         env:
           RUST: ${{ needs.plan.outputs.rust }}
           FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
@@ -91,6 +103,13 @@ jobs:
           cargo "+$RUST" build --release --manifest-path forge/explain/filter/Cargo.toml
           mkdir -p prep-out
           cp forge/explain/filter/target/release/forge-explain prep-out/forge-explain
+      - name: Record that flynnos did not build
+        if: failure() && steps.build.outcome == 'failure'
+        uses: ./.github/actions/build-failed
+        with:
+          job: forge-explain-lab
+          sha: ${{ needs.plan.outputs.flynnos_commit }}
+          source: ${{ needs.plan.outputs.flynnos_source }}
       - name: Build the prompts with Kora's own code
         run: |
           set -euo pipefail
@@ -181,6 +200,14 @@ jobs:
           chmod +x prep-out/forge-explain
           python3 -m forge.explain.judge --filter prep-out/forge-explain --gen 'gen/**/explanations.jsonl' --run-id "$RUN_ID" --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the tested flynnos sha
+        if: always()
+        env:
+          JOB: forge-explain-lab
+          SHA: ${{ needs.plan.outputs.flynnos_commit }}
+          SOURCE: ${{ needs.plan.outputs.flynnos_source }}
+          RESULT: ${{ job.status }}
+        run: python3 -m forge.flynnos_ref stamp --dir forge-out --job "$JOB" --sha "$SHA" --source "$SOURCE" --result "$RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

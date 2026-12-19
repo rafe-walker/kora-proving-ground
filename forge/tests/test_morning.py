@@ -1,0 +1,204 @@
+"""Self-check for the Forge morning note and the flynnos ref picker (synthetic data only).
+
+Two nights of fake results go through the builder; the JSON, the change values and
+the finding keys are checked.
+
+    python3 -m unittest discover -s forge/tests -t .
+"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from forge import flynnos_ref as R  # noqa: E402
+from forge import morning as M  # noqa: E402
+
+SHA1 = "1" * 40
+SHA2 = "2" * 40
+
+
+def scrub(in_leaks, sigs):
+    board = {"all": {"in_scope": {"cases": 100, "leaks": in_leaks}, "out_of_scope": {"cases": 20, "leaks": 5}}}
+    leaks = {"leaks": [{"signature": s, "in_scope": ins, "leaks": 3, "cases": 10} for s, ins in sigs]}
+    return {"scoreboard.json": board, "leaks.json": leaks}
+
+
+def dialect(overall, misses):
+    pbs = {"disk_io": {"n": 10, "hit": 10 - misses, "weakest": "locale (1/2)"}, "oom": {"n": 5, "hit": 5}}
+    return {"scores.json": {"overall": overall, "stats": {"scored": 15}, "playbooks": pbs}}
+
+
+def explain(passed):
+    return {"board.json": {"models": {"m1": {"n": 10, "pass": passed}}}}
+
+
+def mutants(killed, survivors):
+    rows = [{"task": f"t{i}", "where": f"scrub.rs:{i}", "result": "survives"} for i in survivors]
+    return {"board.json": {"totals": {"tasks": 10, "killed_tasks": killed}, "rows": rows}}
+
+
+def run(rid, sha, files, conclusion="success"):
+    return {"run": {"id": rid, "status": "completed", "conclusion": conclusion},
+            "files": files, "tested": {"flynnos_sha": sha, "result": conclusion}, "buildfail": None}
+
+
+NIGHT1 = {
+    "forge-scrub-redteam": run("101", SHA1, scrub(2, [("token+plain", True), ("jwt+b64", True), ("pem+wrap", False)])),
+    "forge-dialect-fuzz": run("102", SHA1, dialect(0.90, 2)),
+    "forge-explain-lab": run("103", SHA1, explain(9)),
+    "forge-mutant-killers": run("104", SHA1, mutants(6, [1, 2])),
+}
+NIGHT2 = {
+    "forge-scrub-redteam": run("201", SHA2, scrub(3, [("token+plain", True), ("jwt+b64", True), ("url+qs", True)])),
+    "forge-dialect-fuzz": run("202", SHA2, dialect(0.95, 1)),
+    "forge-explain-lab": run("203", SHA2, explain(6)),
+    "forge-mutant-killers": run("204", SHA2, mutants(6, [1, 2])),
+    "forge-repair-gym": {"run": {"id": "205", "status": "completed", "conclusion": "failure"}, "files": {},
+                         "tested": None, "buildfail": {"result": "build_failed", "flynnos_sha": SHA2}},
+}
+
+
+class MorningTests(unittest.TestCase):
+    def setUp(self):
+        self.n1 = M.build("2026-12-18", NIGHT1, None)
+        self.n2 = M.build("2026-12-19", NIGHT2, self.n1)
+        self.j2 = {j["name"]: j for j in self.n2["jobs"]}
+
+    def test_shape(self):
+        n = self.n2
+        self.assertEqual((n["v"], n["date"], n["flynnos_sha"]), (1, "2026-12-19", SHA2))
+        self.assertEqual([j["name"] for j in n["jobs"]], list(M.JOBS))
+        for j in n["jobs"]:
+            self.assertTrue({"name", "conclusion", "score", "prev_score", "change", "run_id"} <= set(j))
+        for f in n["finds"]:
+            self.assertEqual(set(f), {"key", "job", "kind", "title", "detail", "run_id"})
+            self.assertIn(f["kind"], M.KINDS)
+        json.dumps(n)
+
+    def test_first_night_is_new_and_keys_are_stable(self):
+        self.assertEqual({j["change"] for j in self.n1["jobs"] if j["score"]}, {"new"})
+        keys = {f["key"] for f in self.n1["finds"]}
+        self.assertEqual(keys, {
+            "forge-scrub-redteam:leak:token+plain", "forge-scrub-redteam:leak:jwt+b64",  # in scope only
+            "forge-dialect-fuzz:miss:disk_io",
+            "forge-mutant-killers:survivor:scrub.rs:1", "forge-mutant-killers:survivor:scrub.rs:2"})
+
+    def test_change_values(self):
+        self.assertEqual(self.j2["forge-dialect-fuzz"]["change"], "better")
+        self.assertEqual(self.j2["forge-scrub-redteam"]["change"], "worse")  # more leaks is worse
+        self.assertEqual(self.j2["forge-explain-lab"]["change"], "worse")
+        self.assertEqual(self.j2["forge-mutant-killers"]["change"], "same")
+        self.assertEqual(self.j2["forge-repair-gym"]["change"], "missing")
+        self.assertEqual(self.j2["forge-root-cause"]["change"], "missing")
+        self.assertEqual(self.j2["forge-explain-lab"]["prev_score"]["pass_rate"], 0.9)
+        self.assertEqual(self.j2["forge-explain-lab"]["score"]["pass_rate"], 0.6)
+
+    def test_repeats_are_not_finds_again(self):
+        keys = {f["key"] for f in self.n2["finds"]}
+        self.assertNotIn("forge-scrub-redteam:leak:token+plain", keys)
+        self.assertNotIn("forge-dialect-fuzz:miss:disk_io", keys)
+        self.assertFalse(any(k.startswith("forge-mutant-killers:") for k in keys))
+        self.assertIn("forge-scrub-redteam:leak:url+qs", keys)  # genuinely new
+
+    def test_regression_and_build_failed(self):
+        by = {f["key"]: f for f in self.n2["finds"]}
+        self.assertEqual(by["forge-explain-lab:regression:pass_rate"]["kind"], "regression")
+        self.assertEqual(by["forge-repair-gym:build_failed:build"]["kind"], "build_failed")
+        self.assertEqual(by["forge-repair-gym:build_failed:build"]["run_id"], "205")
+
+    def test_open_keys_remember_repeats_and_survive_a_silent_night(self):
+        self.assertIn("forge-mutant-killers:survivor:scrub.rs:1", self.n2["open_keys"])
+        n3 = M.build("2026-12-20", {}, self.n2)  # nothing reported at all
+        self.assertTrue(set(self.n2["open_keys"]) <= set(n3["open_keys"]))
+        self.assertEqual(n3["finds"], [])
+        n4 = M.build("2026-12-21", NIGHT2, n3)  # the same problems are still not new
+        self.assertEqual([f["key"] for f in n4["finds"]], [])
+
+    def test_fixed_problem_can_return_as_new(self):
+        n3 = M.build("2026-12-20", {**NIGHT2, "forge-mutant-killers": run("304", SHA2, mutants(8, []))}, self.n2)
+        self.assertNotIn("forge-mutant-killers:survivor:scrub.rs:1", n3["open_keys"])
+        n4 = M.build("2026-12-21", NIGHT2, n3)
+        self.assertIn("forge-mutant-killers:survivor:scrub.rs:1", {f["key"] for f in n4["finds"]})
+
+    def test_unreadable_board_and_failed_run(self):
+        runs = {"forge-dialect-fuzz": run("1", SHA1, {"scores.json": {"nonsense": 1}}),
+                "forge-root-cause": {"run": {"id": "2", "status": "completed", "conclusion": "failure"},
+                                     "files": {}, "tested": None, "buildfail": None}}
+        n = M.build("2026-12-19", runs, None)
+        self.assertEqual({f["key"] for f in n["finds"]},
+                         {"forge-dialect-fuzz:other:unreadable", "forge-root-cause:other:run-failed"})
+
+    def test_markdown_and_files(self):
+        md = M.render_md(self.n2)
+        self.assertIn("flynnos tested", md)
+        self.assertIn("forge-repair-gym", md)
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "in" / "forge-dialect-fuzz"
+            (d / "board").mkdir(parents=True)
+            (d / "run.json").write_text(json.dumps({"id": 7, "status": "completed", "conclusion": "success"}))
+            (d / "board" / "scores.json").write_text(json.dumps(dialect(0.8, 3)["scores.json"]))
+            (d / "board" / "tested.json").write_text(json.dumps({"flynnos_sha": SHA1}))
+            prev = Path(td) / "prev.json"
+            prev.write_text(json.dumps(self.n1))
+            self.assertEqual(M.main(["build", "--in", str(Path(td) / "in"), "--prev", str(prev),
+                                     "--date", "2026-12-19", "--out", str(Path(td) / "out")]), 0)
+            got = json.loads((Path(td) / "out" / "forge-morning.json").read_text())
+            self.assertEqual(got["flynnos_sha"], SHA1)
+            self.assertEqual({j["name"]: j["change"] for j in got["jobs"]}["forge-dialect-fuzz"], "worse")
+            self.assertTrue((Path(td) / "out" / "forge-morning.md").is_file())
+
+    def test_pick_run_prefers_scheduled_today(self):
+        runs = [{"databaseId": 1, "createdAt": "2026-12-19T09:00:00Z", "event": "schedule"},
+                {"databaseId": 2, "createdAt": "2026-12-19T11:00:00Z", "event": "workflow_dispatch"},
+                {"databaseId": 3, "createdAt": "2026-12-18T09:00:00Z", "event": "schedule"}]
+        self.assertEqual(M.pick_run(runs, "2026-12-19")["databaseId"], 1)
+        self.assertEqual(M.pick_run(runs[1:2], "2026-12-19")["databaseId"], 2)
+        self.assertIsNone(M.pick_run(runs, "2026-12-20"))
+
+
+class FlynnosRefTests(unittest.TestCase):
+    PIN = "a" * 40
+    HEAD = "b" * 40
+
+    def remote(self, repo, ref):
+        return {"refs/heads/main": self.HEAD, "refs/heads/topic": "c" * 40}.get(ref)
+
+    def pick(self, event, ref=""):
+        return R.resolve("owner/repo", self.PIN, event, ref, remote=self.remote)
+
+    def test_schedule_tests_main(self):
+        r = self.pick("schedule")
+        self.assertEqual((r["commit"], r["source"]), (self.HEAD, "main"))
+
+    def test_dispatch_keeps_the_pin(self):
+        r = self.pick("workflow_dispatch")
+        self.assertEqual((r["commit"], r["source"]), (self.PIN, "pin"))
+
+    def test_ref_input_wins(self):
+        self.assertEqual(self.pick("workflow_dispatch", "main")["commit"], self.HEAD)
+        self.assertEqual(self.pick("schedule", "topic")["commit"], "c" * 40)
+        self.assertEqual(self.pick("workflow_dispatch", "d" * 40)["commit"], "d" * 40)
+
+    def test_bad_input_is_refused(self):
+        for bad in ("nope", "a b", "x;rm", "../x"):
+            with self.assertRaises(ValueError):
+                self.pick("workflow_dispatch", bad)
+
+    def test_stamp_and_build_failed(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "board.json").write_text(json.dumps({"run_id": "1"}))
+            self.assertEqual(R.main(["stamp", "--dir", td, "--job", "forge-x", "--sha", self.HEAD,
+                                     "--source", "main", "--result", "success"]), 0)
+            self.assertEqual(json.loads((Path(td) / "board.json").read_text())["flynnos_sha"], self.HEAD)
+            self.assertEqual(json.loads((Path(td) / "tested.json").read_text())["flynnos_sha"], self.HEAD)
+            self.assertEqual(R.main(["build-failed", "--dir", td, "--job", "forge-x", "--sha", self.HEAD,
+                                     "--source", "main"]), 0)
+            self.assertEqual(json.loads((Path(td) / "build-failed.json").read_text())["result"], "build_failed")
+
+
+if __name__ == "__main__":
+    unittest.main()

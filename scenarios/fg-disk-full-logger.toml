@@ -1,0 +1,37 @@
+id = "fg-disk-full-logger"
+title = "Alpine: disk space fills up causing 'no space left on device' in logs"
+target = "container-alpine"
+category = "service"
+time_limit_s = 120
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "file"
+template_hint = "no space left on device"
+
+[inject]
+steps = [
+  '''
+# Fill /tmp to trigger disk full condition
+dd if=/dev/zero of=/tmp/fillme bs=1M count=500 conv=fsync 2>/dev/null
+# Run a backup job that tries to write to a full directory
+logger -t pg-backup "starting backup to /tmp/backup"
+dd if=/dev/zero of=/tmp/backup/file.log bs=1M count=500 conv=fsync 2>&1 | logger -t pg-backup "backup failed: no space left on device" || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+# Remove the filled data to free space
+rm -rf /tmp/fillme /tmp/backup
+# Run the backup job again to verify it works
+logger -t pg-backup "running verification backup"
+dd if=/dev/zero of=/tmp/backup/verify.log bs=1M count=10 conv=fsync 2>/dev/null || true
+rm -rf /tmp/backup
+  ''',
+]

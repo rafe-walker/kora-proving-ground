@@ -1,7 +1,7 @@
 {
   "flynnos": {
     "repo": "PlotNode-Field-Robotics/flynnos",
-    "commit": "defb20d76e836f39ec403779d5a6983171bf325c",
+    "commit": "21658424615fd79a5291a73dc0e53fe4b12fc5a8",
     "note": "The code whose tests are strengthened. A mutant task only matches this exact commit.",
     "rust": "1.97.0"
   },
@@ -15,6 +15,7 @@
     "scrub": ["crates/kora-core/src/scrub.rs"],
     "drain": ["crates/kora-core/src/drain.rs"],
     "planner": ["crates/kora-core/src/planner.rs"],
+    "allow": ["crates/tentacle-act/src/allow.rs"],
     "order_gate": ["crates/kora-core/src/wire.rs", "crates/tentacle-act/src/allow.rs"],
     "signature": ["crates/tentacle-act/src/verify.rs", "crates/tentacle-act/src/nonce.rs"]
   },

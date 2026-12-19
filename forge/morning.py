@@ -14,7 +14,7 @@ forge-morning.json (version 1):
    "finds":[{"key","job","kind","title","detail","run_id"}]}
 
 * finds hold only problems whose key was not open the night before (key is stable:
-  job:kind:id), so the same problem is one find, not one a night;
+  job:kind:id; never a line or column number), so the same problem is one find, not one a night;
 * open_keys is every problem key present tonight, finds or not. It is the memory
   that stops a repeat. A job that did not report keeps its keys from the night before.
 * change is better, worse, same, new (no earlier night to compare) or missing (no score).
@@ -87,7 +87,10 @@ def _mutants(files):
     finds = []
     for r in files["board.json"].get("rows", []):
         if r.get("result") == "survives":
-            finds.append(("survivor", r["where"], f"mutant at {r['where']} survives the tests",
+            # the key is file::function::operator::replacement, never a line or column, so a
+            # shifted line is the same survivor. An older board without "key" falls back to the file.
+            ident = r.get("key") or str(r["where"]).rsplit(":", 1)[0]
+            finds.append(("survivor", ident, f"mutant at {r['where']} survives the tests",
                           "no generated test killed it"))
     return score, finds
 

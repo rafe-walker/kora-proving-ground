@@ -36,8 +36,10 @@ def explain(passed):
     return {"board.json": {"models": {"m1": {"n": 10, "pass": passed}}}}
 
 
-def mutants(killed, survivors):
-    rows = [{"task": f"t{i}", "where": f"scrub.rs:{i}", "result": "survives"} for i in survivors]
+def mutants(killed, survivors, shift=0):
+    # the key has no line; "where" does, and shift moves every survivor down the file
+    rows = [{"task": f"t{i}", "where": f"scrub.rs:{i + shift}", "key": f"scrub.rs::f{i}::BinaryOperator::replace == with !=",
+             "result": "survives"} for i in survivors]
     return {"board.json": {"totals": {"tasks": 10, "killed_tasks": killed}, "rows": rows}}
 
 
@@ -60,6 +62,9 @@ NIGHT2 = {
     "forge-repair-gym": {"run": {"id": "205", "status": "completed", "conclusion": "failure"}, "files": {},
                          "tested": None, "buildfail": {"result": "build_failed", "flynnos_sha": SHA2}},
 }
+
+
+SURV1 = "forge-mutant-killers:survivor:scrub.rs::f1::BinaryOperator::replace == with !="
 
 
 class MorningTests(unittest.TestCase):
@@ -85,7 +90,8 @@ class MorningTests(unittest.TestCase):
         self.assertEqual(keys, {
             "forge-scrub-redteam:leak:token+plain", "forge-scrub-redteam:leak:jwt+b64",  # in scope only
             "forge-dialect-fuzz:miss:disk_io",
-            "forge-mutant-killers:survivor:scrub.rs:1", "forge-mutant-killers:survivor:scrub.rs:2"})
+            "forge-mutant-killers:survivor:scrub.rs::f1::BinaryOperator::replace == with !=",
+            "forge-mutant-killers:survivor:scrub.rs::f2::BinaryOperator::replace == with !="})
 
     def test_change_values(self):
         self.assertEqual(self.j2["forge-dialect-fuzz"]["change"], "better")
@@ -111,18 +117,33 @@ class MorningTests(unittest.TestCase):
         self.assertEqual(by["forge-repair-gym:build_failed:build"]["run_id"], "205")
 
     def test_open_keys_remember_repeats_and_survive_a_silent_night(self):
-        self.assertIn("forge-mutant-killers:survivor:scrub.rs:1", self.n2["open_keys"])
+        self.assertIn(SURV1, self.n2["open_keys"])
         n3 = M.build("2026-12-20", {}, self.n2)  # nothing reported at all
         self.assertTrue(set(self.n2["open_keys"]) <= set(n3["open_keys"]))
         self.assertEqual(n3["finds"], [])
         n4 = M.build("2026-12-21", NIGHT2, n3)  # the same problems are still not new
         self.assertEqual([f["key"] for f in n4["finds"]], [])
 
+    def test_survivor_key_ignores_line_numbers(self):
+        for k in self.n1["open_keys"]:
+            if "survivor" in k:
+                self.assertNotRegex(k, r"\.rs:\d")
+        moved = {**NIGHT2, "forge-mutant-killers": run("404", SHA2, mutants(6, [1, 2], shift=40))}
+        n3 = M.build("2026-12-20", moved, self.n2)
+        self.assertEqual([f for f in n3["finds"] if f["job"] == "forge-mutant-killers"], [])
+        self.assertIn(SURV1, n3["open_keys"])
+        self.assertEqual(sum(k.startswith("forge-mutant-killers:survivor") for k in n3["open_keys"]), 2)
+        # an older board without "key" falls back to the file, still with no line number
+        old = mutants(6, [1])
+        del old["board.json"]["rows"][0]["key"]
+        n4 = M.build("2026-12-20", {"forge-mutant-killers": run("5", SHA2, old)}, None)
+        self.assertEqual([f["key"] for f in n4["finds"]], ["forge-mutant-killers:survivor:scrub.rs"])
+
     def test_fixed_problem_can_return_as_new(self):
         n3 = M.build("2026-12-20", {**NIGHT2, "forge-mutant-killers": run("304", SHA2, mutants(8, []))}, self.n2)
-        self.assertNotIn("forge-mutant-killers:survivor:scrub.rs:1", n3["open_keys"])
+        self.assertNotIn(SURV1, n3["open_keys"])
         n4 = M.build("2026-12-21", NIGHT2, n3)
-        self.assertIn("forge-mutant-killers:survivor:scrub.rs:1", {f["key"] for f in n4["finds"]})
+        self.assertIn(SURV1, {f["key"] for f in n4["finds"]})
 
     def test_unreadable_board_and_failed_run(self):
         runs = {"forge-dialect-fuzz": run("1", SHA1, {"scores.json": {"nonsense": 1}}),

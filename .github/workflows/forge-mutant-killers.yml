@@ -148,10 +148,24 @@ jobs:
           code=$?
           set -e
           echo "cargo-mutants exit code: $code"
-          # 0 all caught, 2 some missed, 3 timeouts; anything else is a real failure
-          case "$code" in 0|2|3) ;; *) exit 1 ;; esac
+          # cargo-mutants exit codes: 0 all caught, 1 usage error (bad --package or --file,
+          # a renamed file: OUR config), 2 some missed, 3 timeouts, 4 the unmutated tree's
+          # build or tests failed (a real flynnos failure), 70 internal error.
+          case "$code" in
+            0|2|3) ;;
+            4)
+              echo "baseline_failed=true" >> "$GITHUB_OUTPUT"
+              echo "::error::flynnos did not build or its baseline tests failed (cargo-mutants exit 4)"
+              exit 1 ;;
+            1)
+              echo "::error::kp config error: cargo-mutants rejected its arguments (exit 1). Check forge/mutants/pins.json packages and files against flynnos at this commit. This is not a flynnos build failure."
+              exit 1 ;;
+            *)
+              echo "::error::cargo-mutants failed with unexpected exit code $code; not recorded as build_failed"
+              exit 1 ;;
+          esac
       - name: Record that flynnos did not build
-        if: failure() && steps.build.outcome == 'failure'
+        if: failure() && steps.build.outputs.baseline_failed == 'true'
         uses: ./.github/actions/build-failed
         with:
           job: forge-mutant-killers

@@ -2,10 +2,14 @@
 
     python3 -m unittest discover -s forge/tests -t .
 """
+import contextlib
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -175,7 +179,19 @@ class GateAndRejectTests(unittest.TestCase):
             out, _ = self.run_verdict(td, status="repair_failed")
             (out / "scenarios").mkdir(exist_ok=True)
             (out / "scenarios" / "fg-x.toml").write_text(GOOD)  # even a stray copy
-            self.assertEqual(PUB.main(["--out", str(out), "--repo", "o/r", "--run-id", "1", "--run-url", "u"]), 0)
+            # a stub gh first on PATH records every call; none may happen
+            bindir, log = Path(td) / "bin", Path(td) / "gh-calls.log"
+            bindir.mkdir()
+            stub = bindir / "gh"
+            stub.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexit 1\n')
+            stub.chmod(0o755)
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, {"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}), \
+                    contextlib.redirect_stdout(buf):
+                rc = PUB.main(["--out", str(out), "--repo", "o/r", "--run-id", "1", "--run-url", "u"])
+            self.assertEqual(rc, 0)
+            self.assertIn("no accepted scenario", buf.getvalue())
+            self.assertFalse(log.exists(), log.read_text() if log.exists() else "")
 
 
 if __name__ == "__main__":

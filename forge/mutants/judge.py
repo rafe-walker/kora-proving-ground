@@ -81,6 +81,15 @@ def sh(cmd, cwd, timeout, env=None):
     return r.returncode, (r.stdout + r.stderr)
 
 
+def mutant_key(rec):
+    """A name for a mutant that survives edits elsewhere in the file: file, function, operator
+    and replacement text, never the line or column (the morning note files finds under it)."""
+    fn = rec.get("function_name") or rec.get("function_short_name") or "?"
+    what = rec.get("mutant_replacement") or rec.get("mutant_genre") or "?"
+    what = " ".join(str(what).split())[:80]
+    return f"{rec['file'].split('/src/')[-1]}::{fn}::{rec.get('mutant_genre') or '?'}::{what}"
+
+
 def assemble(accept, killers, recs, work):
     """Write each killing test where its record says. Returns (files written, skipped with reasons)."""
     skipped, written = [], []
@@ -249,6 +258,7 @@ def main(argv=None):
     for tid, rec in recs.items():
         k = first.get(tid)
         rows.append({"task": tid, "where": f"{rec['file'].split('/src/')[-1]}:{rec['line']}",
+                     "key": mutant_key(rec),
                      "result": "killed" if k else "survives", "by": f"{k['model']}/{k['sample']}" if k else ""})
     summary = {}
     if a.mutants_summary and Path(a.mutants_summary).is_file():

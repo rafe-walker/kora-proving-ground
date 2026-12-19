@@ -147,6 +147,22 @@ class ContextTest(unittest.TestCase):
         self.assertFalse(X.labelled_digest("value=", "a" * 64))
 
 
+class VisibleIdTest(unittest.TestCase):
+    def test_visible_id_mirrors_scrub_rs(self):
+        h32, h40 = "0123456789abcdef" * 2, "0123456789abcdef0123456789abcdef01234567"
+        self.assertTrue(X.visible_id("git: HEAD is now at ", h40))
+        self.assertTrue(X.visible_id("checkout commit ", h40))
+        self.assertFalse(X.visible_id("value=", h40))
+        self.assertTrue(X.visible_id("nginx: request_id=", h32))
+        self.assertFalse(X.visible_id("X-Request-ID: ", h32))
+        self.assertTrue(X.visible_id("build_id=", h32))
+        self.assertTrue(X.visible_id("job id ", h32))
+        self.assertTrue(X.visible_id("request uuid ", h32))
+        for cut in ("item_id=", "uuid=", "order_id ", "Item ", "session_id=", "created session with uuid "):
+            self.assertFalse(X.visible_id(cut, h32), cut)
+        self.assertFalse(X.visible_id("build_id", h32))
+
+
 class FillTest(unittest.TestCase):
     def test_every_class_and_reproducible(self):
         a = F.fill(TEMPLATES, 42, extra=6)

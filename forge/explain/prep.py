@@ -16,7 +16,10 @@ if __package__ in (None, ""):
 from forge.explain import incidents as I  # noqa: E402
 from forge.explain import prompts as P  # noqa: E402
 
-GOOD = "WHAT: DEVICE_1 lost a drive.\nCAUSE: The cable may have come loose.\nCHECK: Look at the cable on DEVICE_1."
+def good_answer(inc):
+    """A short answer that names the failing part, as Kora's MissingPart check now requires."""
+    part = plain(inc["kora"]["failing"])
+    return f"WHAT: DEVICE_1 had a problem with {part}.\nCAUSE: The cable may have come loose.\nCHECK: Look at the cable on DEVICE_1."
 
 
 def plain(name):
@@ -44,7 +47,7 @@ def build(incs, filter_bin):
 
 def selfcheck(incs, filter_bin):
     inc = incs[0]
-    good, bad = P.ask(filter_bin, [P.request("finish", inc, GOOD), P.request("finish", inc, "not the format")])
+    good, bad = P.ask(filter_bin, [P.request("finish", inc, good_answer(inc)), P.request("finish", inc, "not the format")])
     if not good.get("ok") or "What:" not in good.get("text", ""):
         raise RuntimeError(f"the filter did not take a good answer: {good}")
     if bad.get("ok"):

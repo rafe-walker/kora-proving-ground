@@ -82,7 +82,12 @@ def merge(shards_dir, expected, out):
     shards_dir, out = Path(shards_dir), Path(out)
     ks_planned = list(range(expected)) if isinstance(expected, int) else list(expected)
     folders = {}
-    for d in sorted(p for p in shards_dir.iterdir() if p.is_dir()) if shards_dir.is_dir() else []:
+    if (shards_dir / "shard.json").is_file():
+        # download-artifact puts a lone artifact straight into the folder, with no subfolder
+        dirs = [shards_dir]
+    else:
+        dirs = sorted(p for p in shards_dir.iterdir() if p.is_dir()) if shards_dir.is_dir() else []
+    for d in dirs:
         meta, outs, found = read_shard(d)
         k = meta.get("shard")
         if not isinstance(k, int):
@@ -159,13 +164,13 @@ def board_lines(s):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--shards", required=True, type=Path, help="folder holding one folder per shard")
-    ap.add_argument("--expected", required=True, help="the shard numbers planned, like 0,1,2 (or a count N for 0..N-1)")
+    ap.add_argument("--expected", required=True, help="the shard numbers planned, like 0,1,2 or just 3")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--summary", type=Path, default=None)
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
     exp = a.expected.strip()
-    ks = list(range(int(exp))) if exp.isdigit() and "," not in exp else [int(x) for x in exp.split(",") if x.strip()]
+    ks = [int(x) for x in exp.split(",") if x.strip()]  # always a list of shard numbers: "3" is shard 3
     s = merge(a.shards, ks, a.out)
     if a.summary:
         a.summary.write_text(json.dumps(s, indent=1, sort_keys=True), encoding="utf-8")

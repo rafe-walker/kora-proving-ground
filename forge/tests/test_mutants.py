@@ -208,20 +208,29 @@ class MergeTests(unittest.TestCase):
             s = M.merge(Path(t) / "in", [2], Path(t) / "out")  # a single slice 2/5 was planned
             self.assertEqual((s["total"], s["shards_failed"], len(s["shards"])), (1, 0, 1))
 
+    def test_lone_artifact_has_no_subfolder(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = write_shard(Path(t) / "x", 3, [outcome(10, "MissedMutant")], partial=True)
+            args = ["--shards", str(d), "--expected", "3", "--out", str(Path(t) / "out"), "--github-output", str(Path(t) / "gh")]
+            self.assertEqual(M.main(args), 0)  # "3" is shard number 3, not a count
+            s = json.loads((Path(t) / "out/mutants.out/outcomes.json").read_text())
+            self.assertEqual(len(s["outcomes"]), 1)
+            self.assertIn("partial=true", (Path(t) / "gh").read_text())
+
     def test_baseline_failure_fails_the_run(self):
         with tempfile.TemporaryDirectory() as t:
             self.three_shards(Path(t) / "in")
             write_shard(Path(t) / "in", 3, [], status="baseline_failed", baseline_failed=True, with_out=False)
-            args = ["--shards", str(Path(t) / "in"), "--expected", "4", "--out", str(Path(t) / "out"), "--github-output", str(Path(t) / "gh")]
+            args = ["--shards", str(Path(t) / "in"), "--expected", "0,1,2,3", "--out", str(Path(t) / "out"), "--github-output", str(Path(t) / "gh")]
             self.assertEqual(M.main(args), 4)
             self.assertIn("baseline_failed=true", (Path(t) / "gh").read_text())
 
     def test_nothing_tested_is_an_error_and_partial_is_ok(self):
         with tempfile.TemporaryDirectory() as t:
             write_shard(Path(t) / "none", 0, [], status="error", with_out=False)
-            self.assertEqual(M.main(["--shards", str(Path(t) / "none"), "--expected", "1", "--out", str(Path(t) / "o1"),
+            self.assertEqual(M.main(["--shards", str(Path(t) / "none"), "--expected", "0", "--out", str(Path(t) / "o1"),
                                      "--github-output", str(Path(t) / "gh1")]), 1)
             self.three_shards(Path(t) / "in")
-            self.assertEqual(M.main(["--shards", str(Path(t) / "in"), "--expected", "3", "--out", str(Path(t) / "o2"),
+            self.assertEqual(M.main(["--shards", str(Path(t) / "in"), "--expected", "0,1,2", "--out", str(Path(t) / "o2"),
                                      "--github-output", str(Path(t) / "gh2")]), 0)
             self.assertIn("partial=true", (Path(t) / "gh2").read_text())

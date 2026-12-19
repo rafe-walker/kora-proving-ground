@@ -283,10 +283,9 @@ def _gh(args, check=True):
 
 
 def pick_run(runs, date):
-    """The run to report for a day: a scheduled one if there is one, else the latest."""
+    """The run to report for a day: the latest one on main that day (a rerun replaces the night's run)."""
     today = [r for r in runs if str(r.get("createdAt", "")).startswith(date)]
-    sched = [r for r in today if r.get("event") == "schedule"] or today
-    return max(sched, key=lambda r: r["createdAt"], default=None)
+    return max(today, key=lambda r: r["createdAt"], default=None)
 
 
 def _list_runs(repo, workflow, branch):

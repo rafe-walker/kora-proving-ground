@@ -1,8 +1,8 @@
 {
   "flynnos": {
     "repo": "PlotNode-Field-Robotics/flynnos",
-    "commit": "21658424615fd79a5291a73dc0e53fe4b12fc5a8",
-    "note": "flynnos main after #816 (FT-1177: Kora explain keeps the failing part's exact words). The `kora` crate at this commit gives the prompt and checks the answer.",
+    "commit": "0f02628ec4b0cdc36f6e0c8d9a8611d22dadc89f",
+    "note": "flynnos main after #819 (FT-1177: required-part line, no copyable example, MissingPart check). The `kora` crate at this commit gives the prompt and checks the answer.",
     "rust": "1.97.0"
   }
 }

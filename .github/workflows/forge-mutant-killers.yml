@@ -289,6 +289,8 @@ jobs:
   generate:
     name: generate (${{ matrix.model }})
     needs: [plan, merge]
+    # A failed shard upstream must not skip this: the merge already counted it.
+    if: ${{ !cancelled() && needs.merge.result == 'success' }}
     # arm64 is Neoverse-N2 every time and batches four slots well.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 140

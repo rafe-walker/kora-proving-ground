@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from forge.mutants import judge as J  # noqa: E402
+from forge.mutants import merge as M  # noqa: E402
 from forge.mutants import pick as K  # noqa: E402
 from forge.mutants import plan as PL  # noqa: E402
 
@@ -33,11 +34,30 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(r["packages"], ["kora-core", "tentacle-act"])
 
     def test_unknown_target_and_bad_numbers(self):
-        for args in (("nope", "qwen35-4b", "6", "2", ""), ("scrub", "qwen35-4b", "0", "2", ""),
+        for args in (("scrub", "qwen35-4b", "6", "2", "", "0"), ("scrub", "qwen35-4b", "6", "2", "", "99"),
+                     ("scrub", "qwen35-4b", "6", "2", "", "x"), ("nope", "qwen35-4b", "6", "2", ""), ("scrub", "qwen35-4b", "0", "2", ""),
                      ("scrub", "qwen35-4b", "6", "99", ""), ("scrub", "qwen35-4b", "6", "2", "8/8"),
                      ("scrub", "no-such-model", "6", "2", ""), ("scrub; rm", "qwen35-4b", "6", "2", "")):
             with self.assertRaises(ValueError):
                 PL.check(*args)
+
+
+    def test_shard_matrix(self):
+        r = PL.check("scrub", "qwen35-4b", "6", "2", "")
+        self.assertEqual(r["shard_matrix"], {"include": [{"k": k, "n": 8} for k in range(8)]})
+        r = PL.check("scrub", "qwen35-4b", "6", "2", "", "3")
+        self.assertEqual(r["shard_matrix"], {"include": [{"k": 0, "n": 3}, {"k": 1, "n": 3}, {"k": 2, "n": 3}]})
+
+    def test_cap_minutes(self):
+        self.assertEqual(PL.check("scrub", "qwen35-4b", "6", "2", "")["cap_minutes"], 75)
+        self.assertEqual(PL.check("scrub", "qwen35-4b", "6", "2", "", "", "10")["cap_minutes"], 10)
+        with self.assertRaises(ValueError):
+            PL.check("scrub", "qwen35-4b", "6", "2", "", "", "200")
+
+    def test_one_slice_wins_over_shards(self):
+        r = PL.check("scrub", "qwen35-4b", "6", "2", "2/5", "8")
+        self.assertEqual(r["shard_matrix"], {"include": [{"k": 2, "n": 5}]})
+        self.assertEqual(r["shard"], "2/5")
 
 
 class PickTests(unittest.TestCase):
@@ -85,3 +105,123 @@ class BoardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def outcome(line, summary, file="crates/kora-core/src/scrub.rs", repl="replace f -> bool with true", diff=True):
+    m = {"package": "kora-core", "file": file, "function": {"function_name": "f", "return_type": "-> bool"},
+         "span": {"start": {"line": line, "column": 5}, "end": {"line": line, "column": 9}},
+         "replacement": repl, "genre": "FnValue"}
+    o = {"scenario": {"Mutant": m}, "summary": summary, "phase_results": []}
+    if diff:
+        o["diff_path"] = f"diff/{file.split('/')[-1]}_line_{line}.diff"
+    return o
+
+
+def write_shard(root, k, outcomes, partial=False, status=None, baseline_failed=False, with_out=True):
+    d = Path(root) / f"forge-mutants-shard-{k}"
+    d.mkdir(parents=True)
+    meta = {"shard": k, "of": 3, "partial": partial, "baseline_failed": baseline_failed, "minutes": 20 + k,
+            "status": status or ("partial" if partial else "ok")}
+    (d / "shard.json").write_text(json.dumps(meta), encoding="utf-8")
+    if with_out:
+        mo = d / "mutants.out"
+        (mo / "diff").mkdir(parents=True)
+        base = {"scenario": "Baseline", "summary": "Success"}
+        (mo / "outcomes.json").write_text(json.dumps({"outcomes": [base] + outcomes}), encoding="utf-8")
+        for o in outcomes:
+            if o.get("diff_path"):
+                (mo / o["diff_path"]).write_text(f"--- a\n+++ b\n@@ {o['summary']} @@\n", encoding="utf-8")
+    return d
+
+
+class MergeTests(unittest.TestCase):
+    def three_shards(self, root):
+        # shard 0 finished; shard 1 was cut by its time cap (partial); shard 2 finished.
+        # Mutant at line 30 turns up in shards 0 and 1 (a repeated run): kept once.
+        write_shard(root, 0, [outcome(10, "CaughtMutant"), outcome(20, "MissedMutant"), outcome(30, "Timeout")])
+        write_shard(root, 1, [outcome(30, "MissedMutant"), outcome(40, "Unviable")], partial=True)
+        write_shard(root, 2, [outcome(50, "CaughtMutant"), outcome(60, "MissedMutant", file="crates/kora-core/src/drain.rs")])
+
+    def test_totals_and_dedupe(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.three_shards(Path(t) / "in")
+            s = M.merge(Path(t) / "in", 3, Path(t) / "out")
+            # 7 outcomes in, line 30 twice: 6 distinct
+            self.assertEqual((s["total"], s["caught"], s["missed"], s["timeouts"], s["unviable"]), (6, 2, 3, 0, 1))
+            self.assertEqual(s["tested"], 5)
+            self.assertEqual((s["shards_partial"], s["shards_failed"], s["baseline_failed"]), (1, 0, False))
+            self.assertEqual([x["partial"] for x in s["shards"]], [False, True, False])
+
+    def test_survivor_wins_a_disagreement(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.three_shards(Path(t) / "in")
+            M.merge(Path(t) / "in", 3, Path(t) / "out")
+            data = json.loads((Path(t) / "out/mutants.out/outcomes.json").read_text())
+            line30 = [o for o in data["outcomes"] if o["scenario"]["Mutant"]["span"]["start"]["line"] == 30]
+            self.assertEqual([o["summary"] for o in line30], ["MissedMutant"])
+
+    def test_shape_for_extract_tasks(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.three_shards(Path(t) / "in")
+            M.merge(Path(t) / "in", 3, Path(t) / "out")
+            mo = Path(t) / "out/mutants.out"
+            data = json.loads((mo / "outcomes.json").read_text())
+            missed = [o for o in data["outcomes"] if o["summary"] == "MissedMutant"]
+            for o in missed:  # every survivor's diff is readable at its diff_path, as extract_tasks reads it
+                self.assertIn("MissedMutant", (mo / o["diff_path"]).read_text())
+            self.assertEqual(len((mo / "missed.txt").read_text().splitlines()), 3)
+            self.assertEqual(len((mo / "caught.txt").read_text().splitlines()), 2)
+            # pick.py's summary reads the same file
+            tasks, out = Path(t) / "tasks.jsonl", Path(t) / "picked.jsonl"
+            tasks.write_text("", encoding="utf-8")
+            K.main(["--tasks", str(tasks), "--count", "1", "--out", str(out), "--mutants-out", str(mo),
+                    "--summary", str(Path(t) / "sum.json")])
+            sm = json.loads((Path(t) / "sum.json").read_text())
+            self.assertEqual((sm["total"], sm["missed"], sm["caught"], sm["unviable"]), (6, 3, 2, 1))
+
+    def test_keys_are_stable(self):
+        a, b = outcome(30, "CaughtMutant"), outcome(30, "MissedMutant")
+        self.assertEqual(M.mutant_key(a["scenario"]["Mutant"]), M.mutant_key(b["scenario"]["Mutant"]))
+        self.assertNotEqual(M.mutant_key(a["scenario"]["Mutant"]), M.mutant_key(outcome(31, "CaughtMutant")["scenario"]["Mutant"]))
+        self.assertNotEqual(M.mutant_key(a["scenario"]["Mutant"]),
+                            M.mutant_key(outcome(30, "CaughtMutant", file="crates/kora-core/src/drain.rs")["scenario"]["Mutant"]))
+        with tempfile.TemporaryDirectory() as t:
+            self.three_shards(Path(t) / "in")
+            M.merge(Path(t) / "in", 3, Path(t) / "out1")
+            M.merge(Path(t) / "in", 3, Path(t) / "out2")
+            k1 = [o["key"] for o in json.loads((Path(t) / "out1/mutants.out/outcomes.json").read_text())["outcomes"]]
+            k2 = [o["key"] for o in json.loads((Path(t) / "out2/mutants.out/outcomes.json").read_text())["outcomes"]]
+            self.assertEqual(k1, k2)
+            self.assertEqual(len(set(k1)), 6)
+
+    def test_missing_and_failed_shards_are_counted(self):
+        with tempfile.TemporaryDirectory() as t:
+            write_shard(Path(t) / "in", 0, [outcome(10, "MissedMutant")])
+            write_shard(Path(t) / "in", 1, [], status="error", with_out=False)
+            s = M.merge(Path(t) / "in", 3, Path(t) / "out")  # shard 2 never uploaded
+            self.assertEqual((s["total"], s["missed"], s["shards_failed"]), (1, 1, 2))
+            self.assertEqual([x["status"] for x in s["shards"]], ["ok", "error", "missing"])
+
+    def test_one_planned_slice(self):
+        with tempfile.TemporaryDirectory() as t:
+            write_shard(Path(t) / "in", 2, [outcome(10, "CaughtMutant")])
+            s = M.merge(Path(t) / "in", [2], Path(t) / "out")  # a single slice 2/5 was planned
+            self.assertEqual((s["total"], s["shards_failed"], len(s["shards"])), (1, 0, 1))
+
+    def test_baseline_failure_fails_the_run(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.three_shards(Path(t) / "in")
+            write_shard(Path(t) / "in", 3, [], status="baseline_failed", baseline_failed=True, with_out=False)
+            args = ["--shards", str(Path(t) / "in"), "--expected", "4", "--out", str(Path(t) / "out"), "--github-output", str(Path(t) / "gh")]
+            self.assertEqual(M.main(args), 4)
+            self.assertIn("baseline_failed=true", (Path(t) / "gh").read_text())
+
+    def test_nothing_tested_is_an_error_and_partial_is_ok(self):
+        with tempfile.TemporaryDirectory() as t:
+            write_shard(Path(t) / "none", 0, [], status="error", with_out=False)
+            self.assertEqual(M.main(["--shards", str(Path(t) / "none"), "--expected", "1", "--out", str(Path(t) / "o1"),
+                                     "--github-output", str(Path(t) / "gh1")]), 1)
+            self.three_shards(Path(t) / "in")
+            self.assertEqual(M.main(["--shards", str(Path(t) / "in"), "--expected", "3", "--out", str(Path(t) / "o2"),
+                                     "--github-output", str(Path(t) / "gh2")]), 0)
+            self.assertIn("partial=true", (Path(t) / "gh2").read_text())

@@ -1,11 +1,14 @@
 """Plan a Forge job B run: check the workflow inputs.
 
     python3 -m forge.mutants.plan --targets scrub,drain --models qwen35-4b \
-        --count 6 --samples 2 [--shard 0/8]
+        --count 6 --samples 2 [--shards 8 | --shard 0/8]
 
 Prints GITHUB_OUTPUT lines. Inputs are checked here, in a job with no
 secrets, before any is used in a shell: the target names must be keys of
 pins.json "targets", the model ids come from forge/models.json.
+
+The mutants job runs as N parallel shards (default 8, about 30 minutes each).
+`--shards N` picks N; `--shard K/N` runs the one slice K of N instead.
 """
 import argparse
 import json
@@ -21,6 +24,9 @@ from forge.scrub_redteam import fetch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PINS = HERE / "pins.json"
+DEFAULT_SHARDS = 8
+MAX_SHARDS = 16
+DEFAULT_CAP_MINUTES = 75
 FILE_RE = re.compile(r"crates/[a-z][a-z0-9-]*/src/[A-Za-z0-9_]+\.rs")
 
 
@@ -36,7 +42,16 @@ def pins():
     return p
 
 
-def check(targets, models, count, samples, shard):
+def shard_matrix(shards, shard):
+    """The matrix of mutants shards: every slice K of N, or the one slice given."""
+    if shard:
+        k, n = (int(x) for x in shard.split("/"))
+        return {"include": [{"k": k, "n": n}]}
+    n = int(shards)
+    return {"include": [{"k": k, "n": n} for k in range(n)]}
+
+
+def check(targets, models, count, samples, shard, shards="", cap=""):
     p = pins()
     problems = []
     names = [t.strip() for t in targets.split(",") if t.strip()] or list(p["targets"])
@@ -57,6 +72,12 @@ def check(targets, models, count, samples, shard):
         k, n = (int(x) for x in shard.split("/"))
         if n < 1 or k >= n:
             problems.append("shard K/N needs K < N")
+    shards = str(shards or "").strip() or str(DEFAULT_SHARDS)
+    if not re.fullmatch(r"\d{1,2}", shards) or not 1 <= int(shards) <= MAX_SHARDS:
+        problems.append(f"shards must be 1..{MAX_SHARDS}")
+    cap = str(cap or "").strip() or str(DEFAULT_CAP_MINUTES)
+    if not re.fullmatch(r"\d{1,2}", cap) or not 1 <= int(cap) <= 85:
+        problems.append("cap must be 1..85 minutes")
     try:
         matrix = fetch.plan(models)
     except SystemExit as exc:
@@ -66,7 +87,7 @@ def check(targets, models, count, samples, shard):
         raise ValueError("; ".join(problems))
     files = [f for n in names for f in p["targets"][n]]
     pkgs = sorted({p["packages"]["/".join(f.split("/")[:2])] for f in files})
-    return {"matrix": matrix, "files": files, "packages": pkgs, "count": count, "samples": samples,
+    return {"matrix": matrix, "shard_matrix": shard_matrix(shards, shard), "cap_minutes": int(cap), "files": files, "packages": pkgs, "count": count, "samples": samples,
             "shard": shard, "flynnos_repo": p["flynnos"]["repo"], "flynnos_commit": p["flynnos"]["commit"],
             "rust": p["flynnos"]["rust"], "smoke_repo": p["smoke"]["repo"], "smoke_commit": p["smoke"]["commit"],
             "cargo_mutants": p["cargo_mutants"]}
@@ -78,17 +99,22 @@ def main(argv=None):
     ap.add_argument("--models", default="qwen35-4b")
     ap.add_argument("--count", default="6")
     ap.add_argument("--samples", default="2")
-    ap.add_argument("--shard", default="")
+    ap.add_argument("--shard", default="", help="one slice K/N only; wins over --shards")
+    ap.add_argument("--cap", default="", help=f"minutes a shard may run cargo-mutants (default {DEFAULT_CAP_MINUTES})")
+    ap.add_argument("--shards", default="", help=f"how many parallel shards (default {DEFAULT_SHARDS})")
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
     try:
-        r = check(a.targets, a.models, a.count, a.samples, a.shard)
+        r = check(a.targets, a.models, a.count, a.samples, a.shard, a.shards, a.cap)
     except ValueError as exc:
         print(f"bad inputs: {exc}", file=sys.stderr)
         return 2
     lines = [f"matrix={json.dumps(r['matrix'], separators=(',', ':'))}",
              f"files={','.join(r['files'])}", f"packages={','.join(r['packages'])}",
              f"count={r['count']}", f"samples={r['samples']}", f"shard={r['shard']}",
+             f"cap_minutes={r['cap_minutes']}",
+             f"shard_ks={','.join(str(x['k']) for x in r['shard_matrix']['include'])}",
+             f"shard_matrix={json.dumps(r['shard_matrix'], separators=(',', ':'))}",
              f"flynnos_repo={r['flynnos_repo']}", f"flynnos_commit={r['flynnos_commit']}", f"rust={r['rust']}",
              f"smoke_repo={r['smoke_repo']}", f"smoke_commit={r['smoke_commit']}",
              f"cargo_mutants={r['cargo_mutants']}"]

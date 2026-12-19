@@ -34,8 +34,16 @@ on:
         description: "Replies per mutant (the first is greedy)"
         required: false
         default: "4"
+      shards:
+        description: "How many parallel cargo-mutants shards (1..16; empty: 8, about 30 minutes each)"
+        required: false
+        default: ""
       shard:
-        description: "cargo-mutants shard K/N, to try only a slice of the mutants (empty: all)"
+        description: "Run only this one cargo-mutants slice K/N, such as 0/8 (empty: all shards; wins over shards)"
+        required: false
+        default: ""
+      cap_minutes:
+        description: "Minutes a shard may run cargo-mutants before it stops and uploads what it has (empty: 75)"
         required: false
         default: ""
       publish:
@@ -63,6 +71,9 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       samples: ${{ steps.plan.outputs.samples }}
       shard: ${{ steps.plan.outputs.shard }}
+      shard_matrix: ${{ steps.plan.outputs.shard_matrix }}
+      shard_ks: ${{ steps.plan.outputs.shard_ks }}
+      cap_minutes: ${{ steps.plan.outputs.cap_minutes }}
       flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
       flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
       flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
@@ -81,10 +92,13 @@ jobs:
           IN_COUNT: ${{ inputs.count || '16' }}
           IN_SAMPLES: ${{ inputs.samples || '4' }}
           IN_SHARD: ${{ inputs.shard }}
+          IN_SHARDS: ${{ inputs.shards }}
+          IN_CAP: ${{ inputs.cap_minutes }}
         run: |
           set -euo pipefail
           python3 -m forge.mutants.plan --targets "$IN_TARGETS" --models "$IN_MODELS" \
-            --count "$IN_COUNT" --samples "$IN_SAMPLES" --shard "$IN_SHARD"
+            --count "$IN_COUNT" --samples "$IN_SAMPLES" --shard "$IN_SHARD" \
+            --shards "$IN_SHARDS" --cap "$IN_CAP"
       - id: ref
         uses: ./.github/actions/flynnos-ref
         with:
@@ -92,10 +106,167 @@ jobs:
           job: forge-mutant-killers
           ref-input: ${{ inputs.flynnos_ref }}
 
+  # N parallel shards of cargo-mutants. Each one stops itself at the time cap, and
+  # always uploads what it finished (partial: true), so a slow night keeps its work.
   mutants:
+    name: mutants (shard ${{ matrix.k }}/${{ matrix.n }})
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # The cap (75 minutes of cargo-mutants by default) plus checkout, build and upload.
+    timeout-minutes: 110
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Public repos get 20 runners at once; job A uses 4 generate slots.
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.shard_matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out flynnos at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ needs.plan.outputs.flynnos_repo }}
+          ref: ${{ needs.plan.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Install the toolchain
+        env:
+          RUST: ${{ needs.plan.outputs.rust }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
+      # Keyed on the flynnos sha under test: every shard of every run of that sha shares it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: flynnos-src
+          shared-key: forge-mutants-${{ needs.plan.outputs.flynnos_commit }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: cargo-mutants@${{ needs.plan.outputs.cargo_mutants }}
+      - name: Find the mutants the current tests miss (this shard)
+        id: build
+        env:
+          PACKAGES: ${{ needs.plan.outputs.packages }}
+          FILES: ${{ needs.plan.outputs.files }}
+          SHARD_K: ${{ matrix.k }}
+          SHARD_N: ${{ matrix.n }}
+          CAP_MIN: ${{ needs.plan.outputs.cap_minutes }}
+        run: |
+          set -euo pipefail
+          cargo mutants --version
+          args=()
+          IFS=, read -ra pk <<< "$PACKAGES"
+          for p in "${pk[@]}"; do args+=(--package "$p"); done
+          IFS=, read -ra fs <<< "$FILES"
+          for f in "${fs[@]}"; do args+=(--file "$f"); done
+          args+=(--shard "$SHARD_K/$SHARD_N" --sharding round-robin)
+          # A mutant can make a test eat all the memory (shard 2 twice lost its whole runner
+          # that way: "runner lost communication"). Run inside a memory-capped cgroup so the
+          # kernel kills the greedy test, not the runner; the mutant then counts as caught.
+          # Per-mutant limits keep one endless loop from eating minutes.
+          limit=()
+          if sudo -n systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 true 2>/dev/null; then
+            limit=(sudo -n "--preserve-env=PATH,HOME,RUSTUP_TOOLCHAIN,CARGO_HOME,RUSTUP_HOME,CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER"
+              systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)")
+          else
+            echo "::warning::no systemd-run scope here; running without a memory cap"
+          fi
+          # Name the biggest process once a minute, so a hog shows in the log.
+          ( while sleep 60; do echo "[watch] $(date -u +%T) mem $(free -m | awk '/Mem:/{print $3"/"$2"MB"}') top: $(ps -eo rss,etimes,comm --sort=-rss | sed -n 2p)"; done ) &
+          watch=$!
+          # A mutant can also make a test allocate without end (4.5 GB in 24 s, shard 2): cap what
+          # one test process may map, so it aborts and counts as caught. Only test runs get this.
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="prlimit --as=6442450944 --"
+          mkdir -p shard-out
+          printf '%s' "$(date +%s)" > shard-out/.start
+          cd flynnos-src
+          set +e
+          # The cap is shorter than the job timeout: INT lets cargo-mutants stop cleanly
+          # (its outcomes.json already holds every mutant it finished), KILL follows 2 minutes later.
+          timeout --signal=INT --kill-after=120 "${CAP_MIN}m" \
+            "${limit[@]}" cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
+            --timeout 60 --build-timeout 300 --output ../mutants-run
+          code=$?
+          set -e
+          kill "$watch" 2>/dev/null || true
+          cd ..
+          echo "$code" > shard-out/.code
+          echo "cargo-mutants exit code: $code"
+      # Always runs, even after a cancel or a job timeout: writes shard.json from what exists
+      # (no exit code recorded means the step was cut off, so the shard is partial).
+      - name: Record the shard
+        id: record
+        if: always()
+        env:
+          SHARD_K: ${{ matrix.k }}
+          SHARD_N: ${{ matrix.n }}
+          CAP_MIN: ${{ needs.plan.outputs.cap_minutes }}
+        run: |
+          set -uo pipefail
+          mkdir -p shard-out/mutants.out
+          code=none; [ -f shard-out/.code ] && code=$(cat shard-out/.code)
+          start=$(cat shard-out/.start 2>/dev/null || date +%s)
+          minutes=$(( ($(date +%s) - start) / 60 ))
+          # cargo-mutants exit codes: 0 all caught, 1 usage error (bad --package or --file,
+          # a renamed file: OUR config), 2 some missed, 3 timeouts, 4 the unmutated tree's
+          # build or tests failed (a real flynnos failure), 70 internal error.
+          # 124 and 137 are ours: the time cap hit (INT, then KILL). none: the step was cut off.
+          status=ok; partial=false; baseline=false; fail=false
+          case "$code" in
+            0|2|3) ;;
+            124|137|none)
+              status=partial; partial=true
+              echo "::warning::shard $SHARD_K/$SHARD_N stopped early (exit $code, cap ${CAP_MIN} min); keeping what it finished" ;;
+            4)
+              status=baseline_failed; baseline=true; fail=true
+              echo "::error::flynnos did not build or its baseline tests failed (cargo-mutants exit 4)" ;;
+            1)
+              if grep -q '"Mutant"' mutants-run/mutants.out/outcomes.json 2>/dev/null; then
+                # it tested mutants first, so the arguments were fine: cargo-mutants was interrupted
+                status=partial; partial=true
+                echo "::warning::shard $SHARD_K/$SHARD_N was interrupted (exit 1) after testing mutants; keeping them"
+              else
+              status=config_error; fail=true
+              echo "::error::kp config error: cargo-mutants rejected its arguments (exit 1). Check forge/mutants/pins.json packages and files against flynnos at this commit. This is not a flynnos build failure."
+              fi ;;
+            *)
+              status=error; fail=true
+              echo "::error::cargo-mutants failed with unexpected exit code $code; not recorded as build_failed" ;;
+          esac
+          # Keep the parts the merge needs (not the per-mutant logs).
+          for f in outcomes.json mutants.json missed.txt caught.txt timeout.txt unviable.txt diff; do
+            cp -R "mutants-run/mutants.out/$f" shard-out/mutants.out/ 2>/dev/null || true
+          done
+          dmesg 2>/dev/null | grep -i "out of memory\|oom-kill" | tail -3 || true
+          [ "$code" = none ] && code=null
+          printf '{"shard": %s, "of": %s, "exit_code": %s, "status": "%s", "partial": %s, "baseline_failed": %s, "minutes": %s}\n' \
+            "$SHARD_K" "$SHARD_N" "$code" "$status" "$partial" "$baseline" "$minutes" > shard-out/shard.json
+          cat shard-out/shard.json
+          echo "fail=$fail" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: forge-mutants-shard-${{ matrix.k }}
+          path: shard-out/
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Fail the shard if cargo-mutants did not run (the merge reads the details)
+        if: steps.record.outputs.fail == 'true'
+        run: exit 1
+
+  # Joins the shards into one mutants.out, whatever happened to them, so the picks,
+  # generate, judge and publish see one run. Partial shards still count.
+  merge:
+    needs: [plan, mutants]
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -116,56 +287,23 @@ jobs:
           ref: ${{ needs.plan.outputs.flynnos_commit }}
           path: flynnos-src
           persist-credentials: false
-      - name: Install the toolchain and cargo-mutants
-        env:
-          RUST: ${{ needs.plan.outputs.rust }}
-        run: |
-          set -euo pipefail
-          rustup toolchain install "$RUST" --profile minimal --no-self-update
-          echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # A shard that died before uploading leaves nothing; the merge counts it as missing.
+        continue-on-error: true
         with:
-          tool: cargo-mutants@${{ needs.plan.outputs.cargo_mutants }}
-      - name: Find the mutants the current tests miss
-        id: build
+          pattern: forge-mutants-shard-*
+          path: shards
+      - name: Merge the shards
+        id: merge
         env:
-          PACKAGES: ${{ needs.plan.outputs.packages }}
-          FILES: ${{ needs.plan.outputs.files }}
-          SHARD: ${{ needs.plan.outputs.shard }}
+          EXPECTED: ${{ needs.plan.outputs.shard_ks }}
         run: |
           set -euo pipefail
-          cargo mutants --version
-          args=()
-          IFS=, read -ra pk <<< "$PACKAGES"
-          for p in "${pk[@]}"; do args+=(--package "$p"); done
-          IFS=, read -ra fs <<< "$FILES"
-          for f in "${fs[@]}"; do args+=(--file "$f"); done
-          if [ -n "$SHARD" ]; then args+=(--shard "$SHARD" --sharding round-robin); fi
-          cd flynnos-src
-          set +e
-          cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
-            --output ../mutants-run
-          code=$?
-          set -e
-          echo "cargo-mutants exit code: $code"
-          # cargo-mutants exit codes: 0 all caught, 1 usage error (bad --package or --file,
-          # a renamed file: OUR config), 2 some missed, 3 timeouts, 4 the unmutated tree's
-          # build or tests failed (a real flynnos failure), 70 internal error.
-          case "$code" in
-            0|2|3) ;;
-            4)
-              echo "baseline_failed=true" >> "$GITHUB_OUTPUT"
-              echo "::error::flynnos did not build or its baseline tests failed (cargo-mutants exit 4)"
-              exit 1 ;;
-            1)
-              echo "::error::kp config error: cargo-mutants rejected its arguments (exit 1). Check forge/mutants/pins.json packages and files against flynnos at this commit. This is not a flynnos build failure."
-              exit 1 ;;
-            *)
-              echo "::error::cargo-mutants failed with unexpected exit code $code; not recorded as build_failed"
-              exit 1 ;;
-          esac
+          mkdir -p shards mut-out
+          python3 -m forge.mutants.merge --shards shards --expected "$EXPECTED" \
+            --out mutants-run --summary mut-out/merge-summary.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record that flynnos did not build
-        if: failure() && steps.build.outputs.baseline_failed == 'true'
+        if: failure() && steps.merge.outputs.baseline_failed == 'true'
         uses: ./.github/actions/build-failed
         with:
           job: forge-mutant-killers
@@ -176,7 +314,6 @@ jobs:
           COUNT: ${{ needs.plan.outputs.count }}
         run: |
           set -euo pipefail
-          mkdir -p mut-out
           python3 smoke-src/v3/realwork/extract_tasks.py --mutants-out mutants-run/mutants.out \
             --src flynnos-src --out mut-out/all-tasks.jsonl --stats
           python3 -m forge.mutants.pick --tasks mut-out/all-tasks.jsonl --count "$COUNT" \
@@ -193,7 +330,9 @@ jobs:
 
   generate:
     name: generate (${{ matrix.model }})
-    needs: [plan, mutants]
+    needs: [plan, merge]
+    # A failed shard upstream must not skip this: the merge already counted it.
+    if: ${{ !cancelled() && needs.merge.result == 'success' }}
     # arm64 is Neoverse-N2 every time and batches four slots well.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 140
@@ -251,8 +390,8 @@ jobs:
           retention-days: 14
 
   judge:
-    needs: [plan, mutants, generate]
-    if: ${{ !cancelled() && needs.mutants.result == 'success' }}
+    needs: [plan, merge, generate]
+    if: ${{ !cancelled() && needs.merge.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     # No token and no secrets: the checkouts keep no credentials and the model

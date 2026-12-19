@@ -6,8 +6,17 @@ cargo-mutants plants small bugs ("mutants") in the safety code. Some survive
 the current tests. Forge asks small free models for a test that would catch
 each survivor, and a program with no model in it decides.
 
-1. **mutants** (x64): cargo-mutants 27.1.0 on the target files of flynnos at the
-   commit in `pins.json`. The smoke repo's `extract_tasks.py` (checked out at its
+1. **mutants** (x64, N parallel shards, default 8, about 30 minutes each):
+   cargo-mutants 27.1.0 on the target files of flynnos at the commit tested,
+   each shard `--shard k/N --sharding round-robin`. A shard stops itself at a
+   time cap (75 minutes of cargo-mutants, input `cap_minutes`) and always
+   uploads what it finished with `partial: true`, so a slow night is never
+   lost. Inputs: `shards` picks N; `shard` (K/N) runs one slice only.
+   **merge** (`forge/mutants/merge.py`) joins the shards into one `mutants.out`
+   (mutants keyed by content, duplicates kept once, a survivor wins a
+   disagreement) and reports tested, caught, missed, timeouts, unviable and the
+   shards partial or failed. A shard whose baseline fails (exit 4) makes the run
+   `build_failed`. The smoke repo's `extract_tasks.py` (checked out at its
    pinned commit, not copied) turns each survivor into a task record;
    `pick.py` keeps the fair ones (pure code, short function, one per line) and
    spreads them over the files.
@@ -33,8 +42,8 @@ allow.rs) and `signature` (verify.rs, nonce.rs). The `tentacle` crate itself is
 not a target yet (Linux-only collectors need the machine).
 
 Runner budget: Forge takes at most 6 jobs at once. Job A uses 4 generate
-slots at 02:30 Phoenix; job B runs Tuesday and Friday at 04:30 Phoenix with 1
-mutants job, then at most 2 generate jobs, then the judge.
+slots at 02:30 Phoenix; job B runs Tuesday and Friday at 04:30 Phoenix with up to 8
+mutants shards, then at most 2 generate jobs, then the judge.
 
 Caveat: the judge runs model-written Rust in the runner with no network and no
 token on disk (checkouts keep no credentials). `mutscan` and `accept.py` also

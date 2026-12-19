@@ -173,11 +173,12 @@ class MorningTests(unittest.TestCase):
             self.assertEqual({j["name"]: j["change"] for j in got["jobs"]}["forge-dialect-fuzz"], "worse")
             self.assertTrue((Path(td) / "out" / "forge-morning.md").is_file())
 
-    def test_pick_run_prefers_scheduled_today(self):
+    def test_pick_run_takes_the_latest_run_of_the_day(self):
         runs = [{"databaseId": 1, "createdAt": "2026-12-19T09:00:00Z", "event": "schedule"},
                 {"databaseId": 2, "createdAt": "2026-12-19T11:00:00Z", "event": "workflow_dispatch"},
                 {"databaseId": 3, "createdAt": "2026-12-18T09:00:00Z", "event": "schedule"}]
-        self.assertEqual(M.pick_run(runs, "2026-12-19")["databaseId"], 1)
+        self.assertEqual(M.pick_run(runs, "2026-12-19")["databaseId"], 2)
+        self.assertEqual(M.pick_run(runs[:1], "2026-12-19")["databaseId"], 1)
         self.assertEqual(M.pick_run(runs[1:2], "2026-12-19")["databaseId"], 2)
         self.assertIsNone(M.pick_run(runs, "2026-12-20"))
 

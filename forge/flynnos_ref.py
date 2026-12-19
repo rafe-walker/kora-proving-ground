@@ -85,8 +85,9 @@ def cmd_resolve(a):
     except ValueError as exc:
         print(f"flynnos ref: {exc}", file=sys.stderr)
         return 2
-    lines = [f"flynnos_repo={r['repo']}", f"flynnos_commit={r['commit']}", f"flynnos_source={r['source']}",
-             f"rust={pin['rust']}"]
+    lines = [f"flynnos_repo={r['repo']}", f"flynnos_commit={r['commit']}", f"flynnos_source={r['source']}"]
+    if pin.get("rust"):  # only some pins name a toolchain (forge/classify/pins.json does not)
+        lines.append(f"rust={pin['rust']}")
     _append("GITHUB_OUTPUT", "\n".join(lines) + "\n")
     _append("GITHUB_STEP_SUMMARY", describe(a.job, r) + "\n\n")
     print("\n".join(lines))

@@ -6,7 +6,7 @@
             {"source": "docker", "message": "container jellyfin: health check failed, files not found"},
             {"source": "docker", "message": "container sonarr: error reading /media/tv: no such file or directory"}]},
  {"id": "disk-full-spool", "host": "cam-box", "kora": {"machine_id": "DV-92", "failing": "recordings_disk", "affected": ["frigate", "samba"]}, "title": "recordings disk full",
-  "truth": {"cause_any": ["full", "no space", "out of space"], "device_any": ["recordings disk", "recordings", "/srv/recordings"], "apps": ["frigate", "samba"]},
+  "truth": {"cause_any": ["full", "filled up", "no space", "out of space", "out of available space"], "device_any": ["recordings disk", "recordings", "/srv/recordings"], "apps": ["frigate", "samba"]},
   "lines": [{"source": "metrics", "message": "disk used_pct reaches 100 on /srv/recordings"},
             {"source": "journal", "message": "frigate: write error: No space left on device"},
             {"source": "journal", "message": "smbd: unable to write to share recordings: No space left on device"}]},

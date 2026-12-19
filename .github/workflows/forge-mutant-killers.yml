@@ -171,7 +171,7 @@ jobs:
           # Per-mutant limits keep one endless loop from eating minutes.
           limit=()
           if sudo -n systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 true 2>/dev/null; then
-            limit=(sudo -n "--preserve-env=PATH,HOME,RUSTUP_TOOLCHAIN,CARGO_HOME,RUSTUP_HOME"
+            limit=(sudo -n "--preserve-env=PATH,HOME,RUSTUP_TOOLCHAIN,CARGO_HOME,RUSTUP_HOME,CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER"
               systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)")
           else
             echo "::warning::no systemd-run scope here; running without a memory cap"
@@ -179,6 +179,9 @@ jobs:
           # Name the biggest process once a minute, so a hog shows in the log.
           ( while sleep 60; do echo "[watch] $(date -u +%T) mem $(free -m | awk '/Mem:/{print $3"/"$2"MB"}') top: $(ps -eo rss,etimes,comm --sort=-rss | sed -n 2p)"; done ) &
           watch=$!
+          # A mutant can also make a test allocate without end (4.5 GB in 24 s, shard 2): cap what
+          # one test process may map, so it aborts and counts as caught. Only test runs get this.
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="prlimit --as=6442450944 --"
           mkdir -p shard-out
           printf '%s' "$(date +%s)" > shard-out/.start
           cd flynnos-src
@@ -223,8 +226,14 @@ jobs:
               status=baseline_failed; baseline=true; fail=true
               echo "::error::flynnos did not build or its baseline tests failed (cargo-mutants exit 4)" ;;
             1)
+              if grep -q '"Mutant"' mutants-run/mutants.out/outcomes.json 2>/dev/null; then
+                # it tested mutants first, so the arguments were fine: cargo-mutants was interrupted
+                status=partial; partial=true
+                echo "::warning::shard $SHARD_K/$SHARD_N was interrupted (exit 1) after testing mutants; keeping them"
+              else
               status=config_error; fail=true
-              echo "::error::kp config error: cargo-mutants rejected its arguments (exit 1). Check forge/mutants/pins.json packages and files against flynnos at this commit. This is not a flynnos build failure." ;;
+              echo "::error::kp config error: cargo-mutants rejected its arguments (exit 1). Check forge/mutants/pins.json packages and files against flynnos at this commit. This is not a flynnos build failure."
+              fi ;;
             *)
               status=error; fail=true
               echo "::error::cargo-mutants failed with unexpected exit code $code; not recorded as build_failed" ;;

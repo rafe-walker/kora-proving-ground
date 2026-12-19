@@ -14,6 +14,10 @@ on:
     - cron: "40 9 * * *"
   workflow_dispatch:
     inputs:
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        required: false
+        default: ""
       targets:
         description: "Comma-separated target names from forge/mutants/pins.json (empty: all)"
         required: false
@@ -59,8 +63,9 @@ jobs:
       count: ${{ steps.plan.outputs.count }}
       samples: ${{ steps.plan.outputs.samples }}
       shard: ${{ steps.plan.outputs.shard }}
-      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
-      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
+      flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
       rust: ${{ steps.plan.outputs.rust }}
       smoke_repo: ${{ steps.plan.outputs.smoke_repo }}
       smoke_commit: ${{ steps.plan.outputs.smoke_commit }}
@@ -80,6 +85,12 @@ jobs:
           set -euo pipefail
           python3 -m forge.mutants.plan --targets "$IN_TARGETS" --models "$IN_MODELS" \
             --count "$IN_COUNT" --samples "$IN_SAMPLES" --shard "$IN_SHARD"
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/mutants/pins.json
+          job: forge-mutant-killers
+          ref-input: ${{ inputs.flynnos_ref }}
 
   mutants:
     needs: plan
@@ -116,6 +127,7 @@ jobs:
         with:
           tool: cargo-mutants@${{ needs.plan.outputs.cargo_mutants }}
       - name: Find the mutants the current tests miss
+        id: build
         env:
           PACKAGES: ${{ needs.plan.outputs.packages }}
           FILES: ${{ needs.plan.outputs.files }}
@@ -138,6 +150,13 @@ jobs:
           echo "cargo-mutants exit code: $code"
           # 0 all caught, 2 some missed, 3 timeouts; anything else is a real failure
           case "$code" in 0|2|3) ;; *) exit 1 ;; esac
+      - name: Record that flynnos did not build
+        if: failure() && steps.build.outcome == 'failure'
+        uses: ./.github/actions/build-failed
+        with:
+          job: forge-mutant-killers
+          sha: ${{ needs.plan.outputs.flynnos_commit }}
+          source: ${{ needs.plan.outputs.flynnos_source }}
       - name: Turn the survivors into tasks and pick some
         env:
           COUNT: ${{ needs.plan.outputs.count }}
@@ -291,6 +310,14 @@ jobs:
                 --flynnos-commit "$FLYNNOS_COMMIT" --run-id "$RUN_ID" --deadline-minutes 110 \
                 --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the tested flynnos sha
+        if: always()
+        env:
+          JOB: forge-mutant-killers
+          SHA: ${{ needs.plan.outputs.flynnos_commit }}
+          SOURCE: ${{ needs.plan.outputs.flynnos_source }}
+          RESULT: ${{ job.status }}
+        run: python3 -m forge.flynnos_ref stamp --dir forge-out --job "$JOB" --sha "$SHA" --source "$SOURCE" --result "$RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

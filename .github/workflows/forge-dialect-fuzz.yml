@@ -13,6 +13,10 @@ on:
     - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
         required: false
@@ -47,8 +51,9 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       seeds: ${{ steps.plan.outputs.seeds }}
       rewrites: ${{ steps.plan.outputs.rewrites }}
-      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
-      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
+      flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
       rust: ${{ steps.plan.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +67,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m forge.dialect.plan --models "$IN_MODELS" --seeds "$IN_SEEDS" --rewrites "$IN_REWRITES"
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/dialect/pins.json
+          job: forge-dialect-fuzz
+          ref-input: ${{ inputs.flynnos_ref }}
 
   prep:
     needs: plan
@@ -81,6 +92,7 @@ jobs:
           path: flynnos-src
           persist-credentials: false
       - name: Build Kora's matcher (forge-dialect) against kora-core
+        id: build
         env:
           RUST: ${{ needs.plan.outputs.rust }}
           FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
@@ -93,6 +105,13 @@ jobs:
           cargo "+$RUST" build --release --manifest-path forge/dialect/filter/Cargo.toml
           printf '{"id":"t","source":"kmsg","message":"EXT4-fs (sdb1): Remounting filesystem read-only","fields":{"mount":"/mnt/media"}}\n' \
             | forge/dialect/filter/target/release/forge-dialect
+      - name: Record that flynnos did not build
+        if: failure() && steps.build.outcome == 'failure'
+        uses: ./.github/actions/build-failed
+        with:
+          job: forge-dialect-fuzz
+          sha: ${{ needs.plan.outputs.flynnos_commit }}
+          source: ${{ needs.plan.outputs.flynnos_source }}
       - name: Known fault lines that Kora matches today
         env:
           LIMIT: ${{ needs.plan.outputs.seeds }}
@@ -196,6 +215,14 @@ jobs:
             --filter prep-in/forge-dialect --gen-meta "${meta[@]}" --run-id "$RUN_ID" \
             --flynnos-commit "$FLYNNOS_COMMIT" --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the tested flynnos sha
+        if: always()
+        env:
+          JOB: forge-dialect-fuzz
+          SHA: ${{ needs.plan.outputs.flynnos_commit }}
+          SOURCE: ${{ needs.plan.outputs.flynnos_source }}
+          RESULT: ${{ job.status }}
+        run: python3 -m forge.flynnos_ref stamp --dir forge-out --job "$JOB" --sha "$SHA" --source "$SOURCE" --result "$RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

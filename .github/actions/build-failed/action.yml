@@ -1,0 +1,32 @@
+name: build-failed
+description: >-
+  Record that flynnos did not build, as its own result (build_failed), and upload
+  it as the artifact forge-build-failed-<job>. Use with
+  `if: failure() && steps.<build step id>.outcome == 'failure'`. Needs the kp repo
+  checked out.
+inputs:
+  job:
+    description: Workflow name
+    required: true
+  sha:
+    description: The flynnos sha that failed to build
+    required: true
+  source:
+    description: pin, main or ref
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        JOB: ${{ inputs.job }}
+        SHA: ${{ inputs.sha }}
+        SOURCE: ${{ inputs.source }}
+      run: |
+        set -euo pipefail
+        python3 -m forge.flynnos_ref build-failed --dir build-failed --job "$JOB" --sha "$SHA" --source "$SOURCE"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: forge-build-failed-${{ inputs.job }}
+        path: build-failed/
+        retention-days: 30

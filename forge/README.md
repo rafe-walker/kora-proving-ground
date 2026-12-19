@@ -135,3 +135,21 @@ python3 -m forge.scrub_redteam.repro --scrubber forge/scrubber/target/release/fo
   --case '{"class": "aws", "transform": "plain", "template": "mysql -u root -p{{SECRET}}"}'
 python3 -m unittest discover -s forge/tests -t .   # the unit tests (a fake scrubber)
 ```
+
+## Which flynnos commit is tested, and the morning note
+
+(FT-1208, FT-1209.) Every Forge job that tests flynnos code (A, B, D, E, F, G, H lab, J) picks its commit
+with `.github/actions/flynnos-ref` (`forge/flynnos_ref.py`) at the start of the run:
+
+* a **scheduled** run tests the head of flynnos `main`, read with `git ls-remote` (public repo, no token);
+* a plain **dispatch** keeps the sha in that job's `pins.json`;
+* the dispatch input `flynnos_ref` (a branch, tag or full sha) overrides both.
+
+The sha is written to the job summary and to `tested.json` (and `flynnos_sha` in the board file) in the
+results artifact. If flynnos does not build, the job records `build-failed.json` in the artifact
+`forge-build-failed-<workflow>` and stops before judging: it is its own result (`build_failed`), not a Kora miss.
+
+`forge-morning` (13:20 UTC) reads the day's runs of every forge-* workflow, compares with the previous night and
+uploads the artifact `forge-morning` holding `forge-morning.json` and `forge-morning.md`. `open_keys` in the JSON is
+the memory that keeps a problem that is still there from being a new find every night. Self-check:
+`forge/tests/test_morning.py`.

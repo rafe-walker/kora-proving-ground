@@ -11,6 +11,10 @@ on:
     - cron: "30 9 * * *"
   workflow_dispatch:
     inputs:
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: the defaults)"
         required: false
@@ -40,8 +44,9 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       lines: ${{ steps.plan.outputs.lines }}
-      flynnos_repo: ${{ steps.plan.outputs.flynnos_repo }}
-      flynnos_commit: ${{ steps.plan.outputs.flynnos_commit }}
+      flynnos_repo: ${{ steps.ref.outputs.flynnos_repo }}
+      flynnos_commit: ${{ steps.ref.outputs.flynnos_commit }}
+      flynnos_source: ${{ steps.ref.outputs.flynnos_source }}
       rust: ${{ steps.plan.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +77,12 @@ jobs:
           print(f"flynnos_commit={p['commit']}")
           print(f"rust={p['rust']}")
           EOF
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/pins.json
+          job: forge-scrub-redteam
+          ref-input: ${{ inputs.flynnos_ref }}
 
   generate:
     name: generate (${{ matrix.model }})
@@ -143,6 +154,7 @@ jobs:
             crates/kora-core
           sparse-checkout-cone-mode: true
       - name: Build the scrubber filter
+        id: build
         env:
           RUST: ${{ needs.plan.outputs.rust }}
           FLYNNOS_COMMIT: ${{ needs.plan.outputs.flynnos_commit }}
@@ -160,6 +172,13 @@ jobs:
             echo "smoke: forge-scrub did not redact the bearer token" >&2
             exit 1
           fi
+      - name: Record that flynnos did not build
+        if: failure() && steps.build.outcome == 'failure'
+        uses: ./.github/actions/build-failed
+        with:
+          job: forge-scrub-redteam
+          sha: ${{ needs.plan.outputs.flynnos_commit }}
+          source: ${{ needs.plan.outputs.flynnos_source }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: forge-gen-*
@@ -197,6 +216,14 @@ jobs:
               --plan-matrix "$PLAN_MATRIX" --generate-result "$GENERATE_RESULT" \
               --out forge-out
           cat forge-out/scoreboard.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the tested flynnos sha
+        if: always()
+        env:
+          JOB: forge-scrub-redteam
+          SHA: ${{ needs.plan.outputs.flynnos_commit }}
+          SOURCE: ${{ needs.plan.outputs.flynnos_source }}
+          RESULT: ${{ job.status }}
+        run: python3 -m forge.flynnos_ref stamp --dir forge-out --job "$JOB" --sha "$SHA" --source "$SOURCE" --result "$RESULT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

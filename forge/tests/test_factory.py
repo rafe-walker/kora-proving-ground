@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from forge.factory import prompts as P  # noqa: E402
+from forge.factory import gate as G  # noqa: E402
+from forge.factory import publish as PUB  # noqa: E402
 from forge.factory import static as S  # noqa: E402
 from forge.factory import verdict as V  # noqa: E402
 
@@ -108,6 +110,72 @@ class VerdictTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 ok, why, _ = V.grade(self.make(td, **kw))
                 self.assertFalse(ok, kw)
+
+
+class GateAndRejectTests(unittest.TestCase):
+    """FT-1173: a scenario whose own inject/repair fails is rejected, the run stays green."""
+
+    def test_scenario_faults_do_not_fail_the_run(self):
+        self.assertEqual(G.decide(0, "ok")[0], 0)
+        for status in ("inject_failed", "repair_failed"):
+            self.assertEqual(G.decide(1, status)[0], 0, status)
+
+    def test_everything_else_still_fails_the_run(self):
+        for status in ("scrub_failed", "collect_failed", "harness_error", "setup_failed", "time_limit", "ok", None):
+            self.assertEqual(G.decide(1, status)[0], 1, status)
+
+    def test_gate_reads_the_bundle(self):
+        with tempfile.TemporaryDirectory() as td:
+            b = VerdictTests().make(td, status="inject_failed")
+            self.assertEqual(G.main(["--bundle", str(b), "--rc", "1"]), 0)
+        with tempfile.TemporaryDirectory() as td:
+            b = VerdictTests().make(td, status="scrub_failed")
+            self.assertEqual(G.main(["--bundle", str(b), "--rc", "1"]), 1)
+            self.assertEqual(G.main(["--bundle", str(b), "--rc", "0"]), 0)
+            self.assertEqual(G.main(["--bundle", str(Path(td) / "none"), "--rc", "1"]), 1)
+
+    def run_verdict(self, td, **kw):
+        """One static-ok proposal and its bundle through verdict.main; returns (out dir, board)."""
+        td = Path(td)
+        (td / "static.json").write_text(json.dumps([{"proposal": "p1", "topic": "t", "id": "fg-x", "static_ok": True,
+                                                     "reasons": []}]))
+        (td / "scen").mkdir()
+        (td / "scen" / "fg-x.toml").write_text(GOOD)
+        bundles = td / "bundles"
+        VerdictTests().make(bundles, **kw)
+        out = td / "out"
+        V.main(["--static", str(td / "static.json"), "--scenarios", str(td / "scen"), "--bundles", str(bundles),
+                "--out", str(out)])
+        return out, json.loads((out / "board.json").read_text())
+
+    def test_broken_inject_is_rejected_and_listed(self):
+        with tempfile.TemporaryDirectory() as td:
+            out, board = self.run_verdict(td, status="inject_failed")
+            rej = json.loads((out / "rejected.json").read_text())
+            self.assertEqual([(r["id"], r["kind"]) for r in rej], [("fg-x", "scenario_fault")])
+            self.assertIn("inject_failed", rej[0]["why"][0])
+            self.assertIn("fg-x", (out / "board.md").read_text())
+            self.assertEqual(board["accepted"], 0)
+            self.assertFalse((out / "scenarios" / "fg-x.toml").exists())
+
+    def test_detection_miss_is_its_own_kind(self):
+        with tempfile.TemporaryDirectory() as td:
+            out, _ = self.run_verdict(td, with_line=False)
+            rej = json.loads((out / "rejected.json").read_text())
+            self.assertEqual(rej[0]["kind"], "detection_miss")
+
+    def test_good_scenario_is_accepted_and_not_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            out, board = self.run_verdict(td)
+            self.assertEqual(json.loads((out / "rejected.json").read_text()), [])
+            self.assertTrue((out / "scenarios" / "fg-x.toml").is_file())
+
+    def test_publish_never_promotes_a_rejected_scenario(self):
+        with tempfile.TemporaryDirectory() as td:
+            out, _ = self.run_verdict(td, status="repair_failed")
+            (out / "scenarios").mkdir(exist_ok=True)
+            (out / "scenarios" / "fg-x.toml").write_text(GOOD)  # even a stray copy
+            self.assertEqual(PUB.main(["--out", str(out), "--repo", "o/r", "--run-id", "1", "--run-url", "u"]), 0)
 
 
 if __name__ == "__main__":

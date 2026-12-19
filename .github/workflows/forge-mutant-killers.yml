@@ -171,7 +171,7 @@ jobs:
           # Per-mutant limits keep one endless loop from eating minutes.
           limit=()
           if sudo -n systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 true 2>/dev/null; then
-            limit=(sudo -n --preserve-env=PATH,HOME,RUSTUP_TOOLCHAIN,CARGO_HOME,RUSTUP_HOME
+            limit=(sudo -n "--preserve-env=PATH,HOME,RUSTUP_TOOLCHAIN,CARGO_HOME,RUSTUP_HOME"
               systemd-run --scope --quiet -p MemoryMax=11G -p MemorySwapMax=0 --uid="$(id -u)" --gid="$(id -g)")
           else
             echo "::warning::no systemd-run scope here; running without a memory cap"

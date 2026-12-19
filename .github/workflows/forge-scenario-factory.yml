@@ -180,6 +180,9 @@ jobs:
       - uses: ./.github/actions/run-scenario
         with:
           scenario: ${{ matrix.id }}
+          # A broken generated scenario (its inject or repair fails) is rejected
+          # by the verdict job, not a red run. Other harness failures stay red.
+          tolerate-scenario-faults: "true"
       - name: Lay the bundle out for the verdict job
         if: ${{ always() }}
         env:
@@ -229,6 +232,11 @@ jobs:
         with:
           name: forge-board-factory
           path: verdict-out/
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rejected
+          path: verdict-out/rejected.json
           retention-days: 30
 
   publish:

@@ -51,7 +51,9 @@ def main(argv=None):
         raise SystemExit("bad argument")
     out = Path(a.out)
     board = json.loads((out / "board.json").read_text(encoding="utf-8"))
-    files = sorted((out / "scenarios").glob("fg-*.toml"))
+    # Never promote a rejected scenario, even if a file for it is in the folder.
+    refused = {r["id"] for r in board.get("rejected", [])}
+    files = [f for f in sorted((out / "scenarios").glob("fg-*.toml")) if f.stem not in refused]
     if not files:
         print("publish: no accepted scenario, nothing written")
         return 0

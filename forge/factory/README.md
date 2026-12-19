@@ -20,6 +20,13 @@ harness decides, not a model.
 4. **verdict** (no model): the bundle must show status `ok`, the three phase
    times, **every expected line in the matching log**, and a scrub
    (`extra/scrub.json`). Only then is the scenario accepted.
+   A scenario whose own inject or repair step fails (`inject_failed`,
+   `repair_failed`, FT-1173) is rejected here, not a red run: `forge.factory.gate`
+   lets the run step pass for those two statuses only, and the verdict lists every
+   rejected scenario with its kind and reason in the job summary and
+   `rejected.json` (artifact `rejected`). Any other harness failure (setup,
+   collect, scrub, time limit) still fails the run. Rejected scenarios are never
+   promoted.
 5. **publish** (the only job that writes): a **draft** PR labelled `forge` adding
    the accepted `scenarios/fg-*.toml`; an issue with the files if Actions may not
    open PRs. Never merged by Forge.

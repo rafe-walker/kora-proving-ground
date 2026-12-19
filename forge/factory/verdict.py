@@ -15,6 +15,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from forge.factory.gate import SCENARIO_FAULTS
+
 SOURCE_FILES = {"file": ["extra/*.log", "extra/*.txt"], "journal": ["journal.jsonl"], "kernel": ["kmsg.txt"],
                 "docker": ["docker-events.jsonl"]}
 
@@ -58,6 +60,15 @@ def grade(bundle):
     return (not why), why, facts
 
 
+def kind_of(facts, why):
+    """Why a harness-run scenario fell out: its own steps failed, or it did not prove itself."""
+    if facts.get("status") in SCENARIO_FAULTS:
+        return "scenario_fault"
+    if facts.get("status") == "ok" and any(w.startswith("expected line") for w in why):
+        return "detection_miss"
+    return "not_proven"
+
+
 def board_md(board):
     out = ["# Forge job C: scenario factory", "",
            f"Run {board['run_id']}. **{board['accepted']} of {board['proposals']} proposals** became accepted scenarios "
@@ -68,6 +79,11 @@ def board_md(board):
     out += ["", "Why proposals fell out:"]
     for k, v in sorted(board["reasons"].items(), key=lambda kv: -kv[1]):
         out.append(f"- {v} x {k}")
+    rejected = board.get("rejected", [])
+    if rejected:
+        out += ["", f"Rejected ({len(rejected)}), none of them promoted:", "", "| scenario | kind | reason |", "| --- | --- | --- |"]
+        for r in rejected:
+            out.append(f"| `{r['id']}` | {r['kind']} | {'; '.join(r['why'])[:200].replace('|', '/')} |")
     return "\n".join(out) + "\n"
 
 
@@ -81,13 +97,14 @@ def main(argv=None):
     a = ap.parse_args(argv)
     static = json.loads(a.static.read_text(encoding="utf-8"))
     (a.out / "scenarios").mkdir(parents=True, exist_ok=True)
-    rows, reasons, accepted, ran = [], {}, [], 0
+    rows, reasons, accepted, ran, rejected = [], {}, [], 0, []
     for v in static:
         row = {"proposal": v["proposal"], "topic": v["topic"], "id": v["id"], "static_ok": v["static_ok"],
                "harness": "-", "result": "rejected"}
         if not v["static_ok"]:
             for r in v["reasons"]:
                 reasons[r[:90]] = reasons.get(r[:90], 0) + 1
+            rejected.append({"id": v["id"], "proposal": v["proposal"], "kind": "static", "why": list(v["reasons"])})
         else:
             ran += 1
             bundle = next(iter(sorted(a.bundles.glob(f"**/{v['id']}"))), None) if a.bundles.is_dir() else None
@@ -101,10 +118,13 @@ def main(argv=None):
                 for r in why:
                     reasons[r[:90]] = reasons.get(r[:90], 0) + 1
                 row["why"] = why
+                rejected.append({"id": v["id"], "proposal": v["proposal"], "kind": kind_of(facts, why), "why": why})
         rows.append(row)
     board = {"run_id": a.run_id, "proposals": len(static), "static_ok": sum(1 for v in static if v["static_ok"]),
-             "ran": ran, "accepted": len(accepted), "accepted_ids": accepted, "rows": rows, "reasons": reasons}
+             "ran": ran, "accepted": len(accepted), "accepted_ids": accepted, "rows": rows, "reasons": reasons,
+             "rejected": rejected}
     (a.out / "board.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
+    (a.out / "rejected.json").write_text(json.dumps(rejected, indent=1), encoding="utf-8")
     (a.out / "board.md").write_text(board_md(board), encoding="utf-8")
     print(board_md(board))
     return 0

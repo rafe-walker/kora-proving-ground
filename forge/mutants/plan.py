@@ -7,7 +7,8 @@ Prints GITHUB_OUTPUT lines. Inputs are checked here, in a job with no
 secrets, before any is used in a shell: the target names must be keys of
 pins.json "targets", the model ids come from forge/models.json.
 
-The mutants job runs as N parallel shards (default 8, about 30 minutes each).
+The mutants job runs as N parallel shards (default 16, a cap of 35 minutes each; a finished
+shard is cached per flynnos sha, so only the first round on a sha pays for it).
 `--shards N` picks N; `--shard K/N` runs the one slice K of N instead.
 """
 import argparse
@@ -24,9 +25,9 @@ from forge.scrub_redteam import fetch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PINS = HERE / "pins.json"
-DEFAULT_SHARDS = 8
+DEFAULT_SHARDS = 16
 MAX_SHARDS = 16
-DEFAULT_CAP_MINUTES = 75
+DEFAULT_CAP_MINUTES = 35
 FILE_RE = re.compile(r"crates/[a-z][a-z0-9-]*/src/[A-Za-z0-9_]+\.rs")
 
 

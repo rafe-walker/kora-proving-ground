@@ -1,4 +1,5 @@
 name: forge-repair-gym
+run-name: ${{ inputs.round_id && format('forge-repair-gym [{0}]', inputs.round_id) || 'forge-repair-gym' }}
 
 # Forge job F: practice for Kora's hands. Propose, then prove: pinned GGUF models
 # only *write* repair sequences for a broken machine (generate); tentacle-act's
@@ -9,13 +10,18 @@ name: forge-repair-gym
 # work). No model grades anything. Only the publish job may write, and only one
 # rolling issue. See forge/gym/README.md.
 on:
-  schedule:
-    # 11:40 UTC every day is 04:40 in Phoenix.
-    - cron: "40 11 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
       flynnos_ref:
-        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; forge-round passes the sha of the head of main)"
         required: false
         default: ""
       models:
@@ -45,6 +51,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-repair-gym
@@ -137,7 +148,7 @@ jobs:
         with:
           name: forge-gym-prep
           path: prep-out/
-          retention-days: 14
+          retention-days: 3
 
   generate:
     name: generate (${{ matrix.model }})
@@ -184,7 +195,7 @@ jobs:
           name: forge-gym-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   vet:
     needs: [plan, prep, generate]
@@ -229,7 +240,7 @@ jobs:
         with:
           name: forge-gym-vet
           path: vet-out/
-          retention-days: 14
+          retention-days: 3
 
   trial:
     name: trial ${{ matrix.id }}
@@ -268,7 +279,7 @@ jobs:
           name: gym-trial-${{ matrix.id }}
           path: trial-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   judge:
     needs: [plan, vet, trial]
@@ -314,7 +325,7 @@ jobs:
           name: forge-board-gym
           path: forge-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: judge

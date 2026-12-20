@@ -1,4 +1,5 @@
 name: forge-source-mining
+run-name: ${{ inputs.round_id && format('forge-source-mining [{0}]{1}', inputs.round_id, inputs.fixed_key && format(' [key {0}]', inputs.fixed_key) || '') || 'forge-source-mining' }}
 
 # Forge job L: source mining. Pinned open-source files (checked against their git
 # blob ids) are cut into windows that hold log calls; a pinned model lists the log
@@ -6,11 +7,20 @@ name: forge-source-mining
 # literally on the line the model cited, inside a quoted string: no model grades
 # anything. Only the publish job may write: one rolling issue. See forge/mine/README.md.
 on:
-  schedule:
-    # 10:00 UTC every day is 03:00 in Phoenix.
-    - cron: "0 10 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
+      fixed_key:
+        description: "Set by forge-round: what this fixed job's result depends on (flynnos sha and kp commit); it is in the run name so the next round can see it was done"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
         required: false
@@ -26,6 +36,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-source-mining
@@ -70,7 +85,7 @@ jobs:
         with:
           name: forge-mine-src
           path: src/
-          retention-days: 14
+          retention-days: 3
 
   generate:
     name: generate (${{ matrix.model }})
@@ -120,7 +135,7 @@ jobs:
           name: forge-mine-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
 
   judge:
@@ -157,7 +172,7 @@ jobs:
           name: forge-board-mine
           path: forge-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: judge

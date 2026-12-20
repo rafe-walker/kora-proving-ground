@@ -44,12 +44,12 @@ class PlanTests(unittest.TestCase):
 
     def test_shard_matrix(self):
         r = PL.check("scrub", "qwen35-4b", "6", "2", "")
-        self.assertEqual(r["shard_matrix"], {"include": [{"k": k, "n": 8} for k in range(8)]})
+        self.assertEqual(r["shard_matrix"], {"include": [{"k": k, "n": 16} for k in range(16)]})
         r = PL.check("scrub", "qwen35-4b", "6", "2", "", "3")
         self.assertEqual(r["shard_matrix"], {"include": [{"k": 0, "n": 3}, {"k": 1, "n": 3}, {"k": 2, "n": 3}]})
 
     def test_cap_minutes(self):
-        self.assertEqual(PL.check("scrub", "qwen35-4b", "6", "2", "")["cap_minutes"], 75)
+        self.assertEqual(PL.check("scrub", "qwen35-4b", "6", "2", "")["cap_minutes"], 35)
         self.assertEqual(PL.check("scrub", "qwen35-4b", "6", "2", "", "", "10")["cap_minutes"], 10)
         with self.assertRaises(ValueError):
             PL.check("scrub", "qwen35-4b", "6", "2", "", "", "200")

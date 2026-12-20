@@ -141,7 +141,7 @@ python3 -m unittest discover -s forge/tests -t .   # the unit tests (a fake scru
 (FT-1208, FT-1209.) Every Forge job that tests flynnos code (A, B, D, E, F, G, H lab, J) picks its commit
 with `.github/actions/flynnos-ref` (`forge/flynnos_ref.py`) at the start of the run:
 
-* a **scheduled** run tests the head of flynnos `main`, read with `git ls-remote` (public repo, no token);
+* a **scheduled** run (before the rounds below, every job was scheduled) tests the head of flynnos `main`, read with `git ls-remote` (public repo, no token);
 * a plain **dispatch** keeps the sha in that job's `pins.json`;
 * the dispatch input `flynnos_ref` (a branch, tag or full sha) overrides both.
 
@@ -149,7 +149,99 @@ The sha is written to the job summary and to `tested.json` (and `flynnos_sha` in
 results artifact. If flynnos does not build, the job records `build-failed.json` in the artifact
 `forge-build-failed-<workflow>` and stops before judging: it is its own result (`build_failed`), not a Kora miss.
 
-`forge-morning` (13:20 UTC) reads the day's runs of every forge-* workflow, compares with the previous night and
-uploads the artifact `forge-morning` holding `forge-morning.json` and `forge-morning.md`. `open_keys` in the JSON is
-the memory that keeps a problem that is still there from being a new find every night. Self-check:
-`forge/tests/test_morning.py`.
+The morning note was replaced by the digest of every round (below). `forge/morning.py` keeps the extractors
+that decide what a find is; `forge/tests/test_morning.py` checks them.
+
+## Rounds, around the clock (FT-1254)
+
+Forge no longer runs once a night on cron. `forge-round` runs a **round** (`forge/round.py`): it reads the head
+of flynnos `main` (public, no token), dispatches every Forge job at that one sha with a round id
+(`rYYYYMMDDHHMM-<sha7>`) and a fresh round seed, waits for them, writes `round.json`, writes the digest, and
+starts the next round. About 14 rounds a day if a round takes about 100 minutes; about 30 to 40 if the mutant
+shards are cached. The jobs have no cron of their own any more; a hand dispatch of one still works, with the
+inputs it always had.
+
+* **Back to back.** Three jobs in `forge-round.yml`: `round` (dispatch and wait), `digest`, `next` (dispatch the
+  next round). The concurrency group `forge-round` allows one running round and one waiting; `next` also refuses
+  to dispatch while another round is queued or running, so there is never a double. Between rounds there is a
+  gap of at least 10 minutes. After rounds in which every job failed the gap grows: 10, 20, 40 minutes, and
+  3 hours from the third failed round in a row, which the digest also files as a find
+  (`forge-round:job_failing:rounds`).
+* **No new secret.** Dispatching uses the job's own `GITHUB_TOKEN` with `actions: write`. A `workflow_dispatch`
+  made with the default token does start a run (the one event GitHub allows it), so there is no PAT and no app
+  secret, and `workflow_run` chaining is not used. Publishing a draft PR to flynnos still uses
+  `FORGE_FLYNNOS_TOKEN` as before, in each job's own publish step.
+* **Kill switch.** Set the repository variable `FORGE_CONTINUOUS` to `off` (Settings, Secrets and variables,
+  Actions, Variables). The running round finishes; its `next` job reads the variable and stops the chain.
+  Cancelling a running `forge-round` run also stops the chain. To resume the chain you must delete the variable
+  (or set it to anything but `off`) and run `forge-round` by hand (Actions, forge-round, Run workflow). A hand run
+  while the variable is `off` runs one round only and then stops; its summary says so.
+* **Backstop.** `forge-round-backstop` runs hourly on cron (GitHub may run it hours late; nothing depends on it).
+  It starts a round only if none has started in the last 3 hours and none is waiting, and never while the switch
+  is `off`.
+* **A round on every flynnos merge.** There is no hook in flynnos: each round reads the public head of flynnos
+  `main` when it starts, so the round after a merge tests the merge. If `main` moves while a round runs, that
+  round starts no more jobs (the ones running finish, the rest are recorded `skipped_stale`) and the next round,
+  which starts at once, tests the new sha, so a merge does not wait for a long round. A round whose sha differs
+  from the previous round's is tagged `trigger: merge` in `round.json`.
+* **Concurrency.** The free plan allows 20 jobs at once for the account. The dispatcher keeps the weights of the
+  running Forge jobs (their widest parallel stage) at 16 or less; its own job is 1; that leaves 3 for the short
+  plan, merge and publish jobs. Heaviest first: mutant-killers 10, scrub-redteam 4, the rest 2 each.
+* **Fair use.** This is ordinary testing of our own software on free runners of a public repo: no mining, no
+  serving of traffic.
+
+### Random jobs and fixed jobs
+
+Every Forge model call used a fixed sampler seed per request, so a re-run asked the model the same thing. Each
+round now gets a fresh seed (`round_seed` in `round.json`, `round_seed` and `round_id` in each job's
+`tested.json`), and `forge.scrub_redteam.generate.ask` adds it to every request's seed (`FORGE_ROUND_SEED`).
+At temperature 0 the seed changes nothing, which is why those jobs are fixed.
+
+| job | kind | why |
+| --- | --- | --- |
+| scrub-redteam | random every round | fresh canaries and sampled templates |
+| dialect-fuzz | random every round | sampled rewrites |
+| explain-lab | random every round | replies after the first are sampled at temperature 0.5 |
+| injection-shield | random every round | sampled attacks, random canary tokens |
+| playbook-drafter | random every round | sampled playbooks |
+| repair-gym | random every round | sampled repair sequences |
+| rule-builder | random every round | sampled regexes |
+| scenario-factory | random every round | sampled scenarios |
+| mutant-killers | random every round, but its cargo-mutants shards are fixed per sha | the survivors of a given sha are always the same (cached, below); the tests written for them are sampled |
+| root-cause | fixed | temperature 0 on fixed synthetic cascades: the same answer every run |
+| source-mining | fixed | temperature 0 on pinned source files: the same answer every run |
+| tiny-classifier | fixed | temperature 0 labels on fixed truth lines |
+
+A fixed job runs once per **key**: the flynnos sha it tests plus the kp commit (just the kp commit for the two
+that test no flynnos code). The key is in the run name (`forge-root-cause [round] [key K]`), and the dispatcher
+skips the job when a successful run with that key exists (`skipped_fixed` in `round.json`). A new flynnos merge
+or a new kp commit makes a new key.
+
+### Shorter rounds
+
+* **mutant-killers runs 16 shards** (was 8), at most 10 at a time, each capped at 35 minutes of cargo-mutants
+  (partial work is still kept). A finished shard is saved in the Actions cache under a key made from the flynnos
+  sha, the files, packages, cargo-mutants version, toolchain, cap and the shard number; the next round on the
+  same sha restores it and skips the checkout, toolchain and cargo-mutants. A partial shard is never saved.
+* GGUF models and llama.cpp are cached by sha256 (`actions/cache`, as before); Rust is cached by
+  `Swatinem/rust-cache` keyed on the flynnos sha.
+* **Storage.** Intermediate artifacts are kept 3 days, results boards 7 days, per-round files (`forge-round`,
+  `forge-digest`) 7 days, and the daily summary (`forge-daily`) 30 days.
+
+### The digest (replaces the morning note)
+
+The `digest` job of every round (`forge/digest.py`) covers all rounds since the last digest (a digest that
+failed once is made up by the next). It reads each job's results with the extractors in `forge/morning.py` and
+keeps a 24-hour ring of rounds in `forge-digest-state.json`. The artifact `forge-digest` holds:
+
+* `forge-digest.json` (version 2, read by the importer on ARCADE): every find of the last 24 hours, deduplicated
+  by key across rounds, each with `count` and `of` ("seen in 9 of 14 rounds"; `of` is the rounds in which its job
+  ran), `first_round`, `last_round` and `flaky` (seen in one round only while its job ran in 4 or more rounds after it first showed up; a brand-new find is never flaky). Also
+  `open_keys`, `gone`, and `stats`: rounds today, rounds in the window, median round minutes, jobs that failed or
+  timed out in the latest round.
+* a job that fails or times out in **3 rounds in a row** becomes a find of kind `job_failing` (key
+  `<job>:job_failing:streak`), so the importer files a ticket; one failed run is only shown in `stats`.
+* `forge-digest.md` (this round) and `forge-daily.md` (trends across the day's rounds: headline score per job
+  per round, new finds, finds gone), which the importer posts as the single status update of the day.
+
+Self-checks: `forge/tests/test_round.py`, `forge/tests/test_digest.py`.

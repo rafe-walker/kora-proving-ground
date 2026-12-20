@@ -1,4 +1,5 @@
 name: forge-dialect-fuzz
+run-name: ${{ inputs.round_id && format('forge-dialect-fuzz [{0}]', inputs.round_id) || 'forge-dialect-fuzz' }}
 
 # Forge job D: does Kora still catch a fault when the log line is worded
 # differently? Propose, then prove: pinned GGUF models only *rewrite* known fault
@@ -8,13 +9,18 @@ name: forge-dialect-fuzz
 # robustness score per playbook. Only the publish job may write, and only one
 # rolling issue. See forge/dialect/README.md.
 on:
-  schedule:
-    # 09:00 UTC every day is 02:00 in Phoenix.
-    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
       flynnos_ref:
-        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; forge-round passes the sha of the head of main)"
         required: false
         default: ""
       models:
@@ -36,6 +42,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-dialect-fuzz
@@ -126,7 +137,7 @@ jobs:
         with:
           name: forge-dialect-prep
           path: prep-out/
-          retention-days: 14
+          retention-days: 3
 
   generate:
     name: generate (${{ matrix.model }})
@@ -176,7 +187,7 @@ jobs:
           name: forge-dia-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   judge:
     needs: [plan, prep, generate]
@@ -229,7 +240,7 @@ jobs:
           name: forge-board-dialect
           path: forge-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: judge

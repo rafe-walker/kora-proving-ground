@@ -1,4 +1,5 @@
 name: forge-scenario-factory
+run-name: ${{ inputs.round_id && format('forge-scenario-factory [{0}]', inputs.round_id) || 'forge-scenario-factory' }}
 
 # Forge job C: grow the Proving Ground catalogue. Propose, then prove: pinned
 # GGUF models only *write* scenario files (generate); cheap rules with no model
@@ -8,11 +9,16 @@ name: forge-scenario-factory
 # repaired and passed the scrub (verdict). Only the publish job may write: a
 # DRAFT pull request labelled `forge`. See forge/factory/README.md.
 on:
-  schedule:
-    # 09:20 UTC every day is 02:20 in Phoenix.
-    - cron: "20 9 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
         required: false
@@ -32,6 +38,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-scenario-factory
@@ -104,7 +115,7 @@ jobs:
           name: forge-fac-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   static:
     needs: [plan, generate]
@@ -145,7 +156,7 @@ jobs:
         with:
           name: forge-fac-static
           path: static-out/
-          retention-days: 14
+          retention-days: 3
 
   run:
     name: run ${{ matrix.id }}
@@ -196,7 +207,7 @@ jobs:
           name: fac-bundle-${{ matrix.id }}
           path: fac-bundle/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   verdict:
     needs: [plan, static, run]
@@ -232,12 +243,12 @@ jobs:
         with:
           name: forge-board-factory
           path: verdict-out/
-          retention-days: 30
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rejected
           path: verdict-out/rejected.json
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: verdict

@@ -99,7 +99,8 @@ def cmd_stamp(a):
     out = Path(a.dir)
     out.mkdir(parents=True, exist_ok=True)
     meta = {"v": 1, "job": a.job, "flynnos_sha": a.sha, "source": a.source, "result": a.result,
-            "run_id": os.environ.get("GITHUB_RUN_ID", "")}
+            "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+            "round_id": os.environ.get("FORGE_ROUND_ID", ""), "round_seed": os.environ.get("FORGE_ROUND_SEED", "")}
     (out / "tested.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     _append("GITHUB_STEP_SUMMARY", f"Tested flynnos sha for {a.job}: `{a.sha}` ({a.source}), job result: {a.result or 'unknown'}.\n\n")
     for name in ("board.json", "scores.json", "evidence.json", "scoreboard.json"):

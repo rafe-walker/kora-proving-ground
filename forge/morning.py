@@ -1,12 +1,9 @@
-"""Forge morning note: gather the day's Forge results and compare with the night before.
+"""Forge result extractors: what each job's results file means, and what counts as a find.
 
-    python3 -m forge.morning gather --out DIR --repo OWNER/NAME --branch main --date YYYY-MM-DD
-    python3 -m forge.morning build  --in DIR --prev PREV.json --date YYYY-MM-DD --out OUT
-
-`gather` talks to GitHub (gh, with the job's own token): it finds today's run of
-each forge-* workflow on one branch and downloads the results artifact that job
-already uploads. `build` is a plain function over those files, so it is tested
-with synthetic data (forge/tests/test_morning.py).
+forge/digest.py (the per-round digest) uses `JOBS` and `collect`; `build` and `render_md` are the
+older one-night note, kept for its tests and for `python3 -m forge.morning build --in DIR ...`
+over a folder laid out as `load_dir` reads it (JOB/run.json, JOB/board/..., JOB/buildfail/...).
+Nothing here talks to GitHub any more (the nightly workflow it served is gone).
 
 forge-morning.json (version 1):
   {"v":1, "date", "flynnos_sha", "open_keys":[...],
@@ -21,10 +18,7 @@ forge-morning.json (version 1):
 """
 import argparse
 import json
-import os
-import subprocess
 import sys
-import time
 from collections import Counter
 from pathlib import Path
 
@@ -178,9 +172,10 @@ def _change(name, score, prev_score):
     return "better" if (d > 0) == higher else "worse"
 
 
-def build(date, runs, prev):
-    """runs: {job: {"run": {...} | None, "files": {name: parsed json}, "tested": {...}|None, "buildfail": {...}|None}}
-    prev: the earlier forge-morning.json (dict) or None. Returns the forge-morning.json dict."""
+def collect(runs, prev):
+    """The per-job half of `build`, shared with forge.digest: -> (jobs, cands, shas, carried, prev_open).
+    runs: {job: {"run": {...} | None, "files": {name: parsed json}, "tested": {...}|None, "buildfail": {...}|None}}
+    prev: the earlier forge-morning.json (dict) or None. cands are (job, kind, id, title, detail, run_id)."""
     prev = prev if isinstance(prev, dict) and prev.get("v") == VERSION else None
     prev_jobs = {j["name"]: j for j in (prev or {}).get("jobs", [])}
     prev_open = set((prev or {}).get("open_keys", []))
@@ -229,6 +224,12 @@ def build(date, runs, prev):
         jobs.append({"name": name, "conclusion": (run or {}).get("conclusion") or ("none" if not run else "running"),
                      "status": (run or {}).get("status") or "none", "score": score, "prev_score": prev_score,
                      "change": change, "run_id": run_id, "flynnos_sha": sha})
+    return jobs, cands, shas, carried, prev_open
+
+
+def build(date, runs, prev):
+    """runs and prev as in `collect`. Returns the forge-morning.json dict."""
+    jobs, cands, shas, carried, prev_open = collect(runs, prev)
     keys, finds, per_job = set(), [], Counter()
     for name, kind, ident, title, detail, run_id in cands:
         key = f"{name}:{kind}:{ident}"
@@ -273,62 +274,13 @@ def render_md(note):
     return "\n".join(lines) + "\n"
 
 
-# ----------------------------------------------------------------- gathering
-
-def _gh(args, check=True):
-    out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=300, check=False)
-    if check and out.returncode:
-        raise RuntimeError(f"gh {' '.join(args[:3])} failed: {out.stderr.strip()[:300]}")
-    return out
-
-
-def pick_run(runs, date):
-    """The run to report for a day: the latest one on main that day (a rerun replaces the night's run)."""
-    today = [r for r in runs if str(r.get("createdAt", "")).startswith(date)]
-    return max(today, key=lambda r: r["createdAt"], default=None)
-
-
-def _list_runs(repo, workflow, branch):
-    out = _gh(["run", "list", "--repo", repo, "--workflow", workflow, "--branch", branch, "--limit", "30",
-               "--json", "databaseId,status,conclusion,event,createdAt,headSha"])
-    return json.loads(out.stdout or "[]")
-
+# ----------------------------------------------------------------- reading results
 
 def _read_json(p):
     try:
         return json.loads(Path(p).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-
-
-def gather(a):
-    out = Path(a.out)
-    deadline = time.time() + a.wait_minutes * 60
-    picked = {}
-    while True:
-        waiting = []
-        for name in JOBS:
-            run = pick_run(_list_runs(a.repo, f"{name}.yml", a.branch), a.date)
-            picked[name] = run
-            if run and run["status"] != "completed":
-                waiting.append(name)
-        if not waiting or time.time() >= deadline:
-            break
-        print(f"waiting for {', '.join(waiting)}", flush=True)
-        time.sleep(60)
-    for name, run in picked.items():
-        d = out / name
-        d.mkdir(parents=True, exist_ok=True)
-        if not run:
-            print(f"{name}: no run on {a.date}")
-            continue
-        (d / "run.json").write_text(json.dumps({"id": run["databaseId"], "status": run["status"],
-                                                "conclusion": run.get("conclusion") or "", "event": run["event"],
-                                                "created": run["createdAt"]}), encoding="utf-8")
-        for art, sub in ((JOBS[name][0], "board"), (f"forge-build-failed-{name}", "buildfail")):
-            _gh(["run", "download", str(run["databaseId"]), "--repo", a.repo, "-n", art, "-D", str(d / sub)], check=False)
-        print(f"{name}: run {run['databaseId']} {run['status']} {run.get('conclusion') or ''}")
-    return 0
 
 
 def load_dir(root):
@@ -342,19 +294,6 @@ def load_dir(root):
                       "tested": _read_json(d / "board" / "tested.json"),
                       "buildfail": _read_json(d / "buildfail" / "build-failed.json")}
     return runs
-
-
-def fetch_prev(a):
-    """Download the previous successful forge-morning run's forge-morning.json."""
-    out = _gh(["run", "list", "--repo", a.repo, "--workflow", "forge-morning.yml", "--branch", a.branch,
-               "--status", "success", "--limit", "1", "--json", "databaseId"], check=False)
-    try:
-        rid = json.loads(out.stdout or "[]")[0]["databaseId"]
-    except (ValueError, IndexError, KeyError):
-        print("no earlier forge-morning run")
-        return 0
-    _gh(["run", "download", str(rid), "--repo", a.repo, "-n", "forge-morning", "-D", a.out], check=False)
-    return 0
 
 
 def cmd_build(a):
@@ -371,23 +310,13 @@ def cmd_build(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    g = sub.add_parser("gather")
-    g.add_argument("--out", required=True)
-    g.add_argument("--repo", required=True)
-    g.add_argument("--branch", required=True)
-    g.add_argument("--date", required=True)
-    g.add_argument("--wait-minutes", type=int, default=0)
-    p = sub.add_parser("prev")
-    p.add_argument("--out", required=True)
-    p.add_argument("--repo", required=True)
-    p.add_argument("--branch", required=True)
     b = sub.add_parser("build")
     b.add_argument("--in", dest="input", required=True)
     b.add_argument("--prev")
     b.add_argument("--date", required=True)
     b.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    return {"gather": gather, "prev": fetch_prev, "build": cmd_build}[a.cmd](a)
+    return {"build": cmd_build}[a.cmd](a)
 
 
 if __name__ == "__main__":

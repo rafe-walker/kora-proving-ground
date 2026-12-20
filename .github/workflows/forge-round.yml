@@ -1,0 +1,125 @@
+name: forge-round
+run-name: forge-round (${{ inputs.trigger || 'manual' }})
+
+# One Forge round, and the next one after it. The round job reads the head of flynnos
+# main (public, no token), dispatches every Forge job at that sha with a round id and a
+# fresh round seed, waits for them and writes round.json. The digest job turns the round
+# into forge-digest.json. The next job starts the following round, so rounds run back to
+# back without cron. See forge/round.py and the README.
+#
+# Kill switch: set the repo variable FORGE_CONTINUOUS to `off` and the chain stops at the
+# next link (the round that is running finishes). To resume the chain you must delete the
+# variable (or set it to anything but `off`) and run this workflow by hand (Actions,
+# forge-round, Run workflow). A hand run while the variable is `off` runs one round only.
+# After failed rounds the gap before the next one grows: 10, 20, 40 minutes, then 3 hours.
+#
+# The only credential is the job's own GITHUB_TOKEN with actions: write. A workflow_dispatch
+# made by it does start a run (the one event the default token may start), so no PAT or app
+# secret is needed. One round at a time: the concurrency group queues a second round and
+# keeps only the newest waiting one.
+on:
+  workflow_dispatch:
+    inputs:
+      trigger:
+        description: "chain (the previous round started this one), backstop (the hourly safety net) or manual"
+        required: false
+        default: "manual"
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the head of main)"
+        required: false
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: forge-round
+  cancel-in-progress: false
+
+jobs:
+  round:
+    runs-on: ubuntu-24.04
+    # MAX_ROUND_MINUTES in forge/round.py is 270; this is the outer limit.
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the round
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_TRIGGER: ${{ inputs.trigger }}
+          IN_FLYNNOS_REF: ${{ inputs.flynnos_ref }}
+          FORGE_CONTINUOUS: ${{ vars.FORGE_CONTINUOUS }}
+        run: |
+          set -euo pipefail
+          [[ "$IN_TRIGGER" =~ ^(chain|backstop|manual)$ ]] || IN_TRIGGER=manual
+          export IN_TRIGGER
+          python3 -m forge.round run --out round-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-round
+          path: round-out/
+          if-no-files-found: error
+          retention-days: 7
+
+  digest:
+    needs: round
+    if: ${{ !cancelled() && needs.round.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forge-round
+          path: round-out
+      - name: Write the digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m forge.digest build --round round-out/round.json --out digest-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-digest
+          path: digest-out/
+          if-no-files-found: error
+          retention-days: 7
+      # The daily summary text is kept longer than the per-round files.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forge-daily
+          path: digest-out/forge-daily.md
+          if-no-files-found: error
+          retention-days: 30
+
+  # The chain. It runs even if the digest failed (a digest failure must not stop the
+  # Forge); a cancelled run does not continue, so cancelling a round also stops the chain.
+  next:
+    needs: [round, digest]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: forge-round
+          path: round-out
+      - name: Start the next round unless the kill switch is on
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORGE_CONTINUOUS: ${{ vars.FORGE_CONTINUOUS }}
+        run: python3 -m forge.round next --round round-out/round.json

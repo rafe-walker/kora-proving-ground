@@ -1,4 +1,5 @@
 name: forge-scrub-redteam
+run-name: ${{ inputs.round_id && format('forge-scrub-redteam [{0}]', inputs.round_id) || 'forge-scrub-redteam' }}
 
 # Forge job A: a nightly red team against kora-core's secret scrubber.
 # Propose, then prove: pinned GGUF models only *write* log line templates
@@ -6,13 +7,18 @@ name: forge-scrub-redteam
 # and no network (judge); only the publish job may open issues.
 # See forge/README.md.
 on:
-  schedule:
-    # 09:30 UTC is 02:30 in Phoenix.
-    - cron: "30 9 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
       flynnos_ref:
-        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; forge-round passes the sha of the head of main)"
         required: false
         default: ""
       models:
@@ -30,6 +36,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-scrub-redteam
@@ -130,7 +141,7 @@ jobs:
           name: forge-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
   judge:
     needs: [plan, generate]
@@ -230,7 +241,7 @@ jobs:
           name: forge-board
           path: forge-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: judge

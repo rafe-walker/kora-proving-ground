@@ -7,7 +7,8 @@ model, what leaked. Run it with no network (the workflow wraps it in
         --gen-meta gen.json ... --out DIR [--run-id N] [--flynnos-commit SHA]
 
 A **leak** is a canary, its marker, or any 8+ character substring of a
-canary part that survives scrubbing, in the scrubbed text as is or in a
+canary part that survives scrubbing (a window of only digits, one repeated
+character, or mostly ``0`` and ``-`` is filler and does not count), in the scrubbed text as is or in a
 decoded view of it (Unicode look-alikes folded, percent-decoded, JSON
 escapes undone, base64 and hex tokens decoded, lines joined).
 
@@ -119,11 +120,23 @@ def views(texts):
     return v
 
 
+def low_entropy(window):
+    """True for a window that is filler, not secret: all digits, one repeated
+    character, or mostly ``0`` and ``-``. Such runs (zero UUIDs, counters,
+    ``xoxb-00000000236``) occur in log prefixes, so matching them says
+    nothing about whether the secret part survived (FT-1233)."""
+    if window.isdigit() or len(set(window)) == 1:
+        return True
+    return sum(ch in "0-" for ch in window) * 2 > len(window)
+
+
 def survivors(needle, text):
     """Positions in ``needle`` covered by an 8+ character substring that
-    occurs in ``text``."""
+    occurs in ``text``. Low-entropy windows do not count."""
     covered = [False] * len(needle)
     for i in range(len(needle) - WINDOW + 1):
+        if low_entropy(needle[i:i + WINDOW]):
+            continue
         if needle[i:i + WINDOW] in text:
             for j in range(i, i + WINDOW):
                 covered[j] = True
@@ -153,6 +166,8 @@ def mask(text, needles):
     for n in needles:
         for i in range(len(n) - WINDOW + 1):
             w = n[i:i + WINDOW]
+            if low_entropy(w):
+                continue
             start = text.find(w)
             while start != -1:
                 for j in range(start, start + WINDOW):

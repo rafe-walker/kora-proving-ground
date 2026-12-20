@@ -212,6 +212,24 @@ class ChainTests(unittest.TestCase):
         self.assertFalse(RD.backstop_decision("", [live], now)[0])
         self.assertFalse(RD.backstop_decision("off", [old], now)[0])
 
+    def test_backoff_grows_after_failed_rounds_and_caps(self):
+        self.assertEqual([RD.gap_minutes(n) for n in range(6)], [10, 20, 40, 180, 180, 180])
+
+    def test_a_round_fails_only_when_every_job_it_started_failed(self):
+        bad = {"state": "ran", "conclusion": "failure"}
+        ok = {"state": "ran", "conclusion": "success"}
+        skip = {"state": "skipped_fixed", "conclusion": "skipped"}
+        self.assertTrue(RD.round_failed({"a": bad, "b": {"state": "never_started", "conclusion": "never_started"}, "c": skip}))
+        self.assertFalse(RD.round_failed({"a": bad, "b": ok}))
+        self.assertFalse(RD.round_failed({"c": skip}))
+        self.assertFalse(RD.round_failed({}))
+
+    def test_the_summary_says_how_to_resume_when_the_switch_is_off(self):
+        note = {"round_id": "r1", "flynnos_sha": SHA, "trigger": "manual", "seed": 1, "minutes": 5, "jobs": {}, "switch": "off"}
+        self.assertIn("delete the repository variable", RD.render_md(note))
+        note["switch"] = ""
+        self.assertNotIn("FORGE_CONTINUOUS", RD.render_md(note))
+
     def test_median(self):
         self.assertEqual(RD.median_minutes([{"minutes": 30}, {"minutes": 50}, {"minutes": 40}]), 40)
         self.assertIsNone(RD.median_minutes([]))

@@ -24,7 +24,9 @@ forge-digest.json (version 2):
 
 * finds hold every key seen in the last 24 hours, not only new ones, so an importer that
   missed a digest loses nothing; it files a ticket only for a key it has not filed before;
-* flaky is true when a key was seen in one round only, though its job ran in four or more;
+* flaky is true when a key was seen in one round only and its job has run in four or more rounds since
+  (a brand-new find is never flaky on its first sight);
+* a whole round failing 3 times in a row (every job failed) is a find too, key forge-round:job_failing:rounds;
 * a job that fails or times out in 3 rounds in a row becomes a find of kind job_failing
   (one failure is shown in stats, not filed);
 * the Forge job failing to write results (run-failed) is not a find on its own, for that reason.
@@ -88,7 +90,7 @@ def entry_from_round(note, runs, last_score):
                                                     "detail": _clip(detail, 240), "run_id": run_id})
     return {"round_id": note["round_id"], "run_id": str(note.get("run_id", "")), "flynnos_sha": note["flynnos_sha"],
             "trigger": note.get("trigger", ""), "seed": note.get("seed"), "started": note["started"],
-            "minutes": note.get("minutes"), "stale": bool(note.get("stale")), "jobs": jobs_out, "finds": finds}
+            "minutes": note.get("minutes"), "stale": bool(note.get("stale")), "fail_streak": int(note.get("fail_streak") or 0), "jobs": jobs_out, "finds": finds}
 
 
 # ------------------------------------------------------------------ the state
@@ -122,14 +124,19 @@ def summarize(state, new_ids):
             seen[k]["f"] = f  # the newest wording
     finds = []
     for k, s in seen.items():
-        of = sum(1 for e in hist if e["jobs"].get(s["job"], {}).get("state") == "ran")
+        ran = [e["round_id"] for e in hist if e["jobs"].get(s["job"], {}).get("state") == "ran"]
+        of = len(ran)
         count = len(s["rounds"])
+        # flaky is judged only over the rounds AFTER the find first showed up: a brand-new find
+        # has none, so it is never flaky on its first sight
+        first_at = ran.index(s["rounds"][0]) if s["rounds"][0] in ran else len(ran)
+        after = max(0, len(ran) - first_at - 1)
         first = state["known"].get(k, {}).get("first_round") or s["rounds"][0]
         state["known"].setdefault(k, {"first_round": first})
         f = s["f"]
         finds.append({"key": k, "job": f["job"], "kind": f["kind"], "title": f["title"], "detail": f["detail"],
                       "run_id": f["run_id"], "count": count, "of": max(of, count), "first_round": first,
-                      "last_round": s["rounds"][-1], "flaky": count == 1 and of >= FLAKY_MIN_ROUNDS})
+                      "last_round": s["rounds"][-1], "flaky": count == 1 and after >= FLAKY_MIN_ROUNDS})
     gone_now = sorted(k for k in state["known"] if k not in seen)
     for k in gone_now:
         del state["known"][k]
@@ -164,6 +171,15 @@ def failing_jobs(state):
                         "run_id": last_run, "count": streak, "of": streak,
                         "first_round": h[-streak]["round_id"] if len(h) >= streak else h[0]["round_id"],
                         "last_round": h[-1]["round_id"], "flaky": False})
+    last = state["history"][-1] if state["history"] else {}
+    if last.get("fail_streak", 0) >= 3:
+        n = last["fail_streak"]
+        out.append({"key": "forge-round:job_failing:rounds", "job": "forge-round", "kind": "job_failing",
+                    "title": f"{n} Forge rounds failed in a row (every job failed or timed out)",
+                    "detail": f"the chain now waits 3 hours between rounds; see the round runs in {last['round_id']}",
+                    "run_id": last.get("run_id") or None, "count": n, "of": n,
+                    "first_round": state["history"][max(0, len(state["history"]) - n)]["round_id"],
+                    "last_round": last["round_id"], "flaky": False})
     return out
 
 

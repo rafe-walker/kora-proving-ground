@@ -43,7 +43,9 @@ BUDGET = 16               # of the account's 20 concurrent jobs: 1 for this job,
 POLL_SECONDS = 90
 START_GRACE_SECONDS = 600  # a dispatched run that never shows up this long is "never_started"
 MAX_ROUND_MINUTES = 270   # a round never runs past this; what is left is cancelled
-MIN_ROUND_MINUTES = 10    # a chain of instantly failing rounds cannot spin
+MIN_ROUND_MINUTES = 10    # the shortest gap between rounds
+MAX_BACKOFF_MINUTES = 180  # the longest, after failed rounds
+FAIL_FILE_AFTER = 3       # failed rounds in a row before the digest files it
 BACKSTOP_HOURS = 3
 STALE_ATTEMPTS = 3
 
@@ -67,7 +69,7 @@ BY_NAME = {j[0]: j for j in JOBS}
 
 ROUND_ID = re.compile(r"r[0-9]{12}-[0-9a-f]{7}")
 DONE = ("completed",)
-BAD = ("failure", "timed_out", "cancelled", "startup_failure")
+BAD = ("failure", "timed_out", "cancelled", "startup_failure", "dispatch_failed", "never_started")
 
 
 def utcnow():
@@ -157,6 +159,19 @@ def plan_jobs(sha, kp_sha, fixed_done):
         run.append(name)
     run.sort(key=lambda n: -BY_NAME[n][3])
     return run, skipped
+
+
+def round_failed(jobs):
+    """A round failed when it started jobs and every one of them failed, timed out or never appeared."""
+    tried = [j for j in jobs.values() if j.get("state") in ("ran", "never_started")]
+    return bool(tried) and all(j.get("conclusion") in BAD for j in tried)
+
+
+def gap_minutes(fail_streak):
+    """Minutes to wait before the next round: 10, then 20, 40 after failed rounds; the cap from the third on."""
+    if fail_streak >= FAIL_FILE_AFTER:
+        return MAX_BACKOFF_MINUTES
+    return min(MIN_ROUND_MINUTES * 2 ** max(0, fail_streak), MAX_BACKOFF_MINUTES)
 
 
 def job_title(name, round_id):
@@ -288,7 +303,10 @@ def cmd_run(a):
     print(f"round {round_id}: flynnos {sha[:12]}, kp {kp_sha[:12]}, trigger {trigger}, seed {seed}, publish {publish}", flush=True)
     jobs, stale = run_round(gh, cfg)
     elapsed = time.monotonic() - t0
-    note = {"v": VERSION, "round_id": round_id, "trigger": trigger, "flynnos_sha": sha, "kp_sha": kp_sha, "seed": seed,
+    failed = round_failed(jobs)
+    fail_streak = (int((prev or {}).get("fail_streak") or 0) + 1) if failed else 0
+    switch = os.environ.get("FORGE_CONTINUOUS", "")
+    note = {"fail_streak": fail_streak, "switch": switch.strip().lower(), "v": VERSION, "round_id": round_id, "trigger": trigger, "flynnos_sha": sha, "kp_sha": kp_sha, "seed": seed,
             "publish": publish, "started": started, "ended": utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
             "minutes": round(elapsed / 60, 1), "stale": stale, "run_id": os.environ.get("GITHUB_RUN_ID", ""),
             "jobs": jobs}
@@ -304,7 +322,14 @@ def cmd_run(a):
 
 
 def render_md(note):
-    lines = [f"## Forge round {note['round_id']}", "",
+    lines = []
+    if note.get("switch") == "off":
+        lines += ["**FORGE_CONTINUOUS is off: this was one round only and no next round will start.** "
+                  "To resume the chain, delete the repository variable (or set it to anything but `off`) "
+                  "and run forge-round again; running it by hand while the variable is `off` never resumes the chain.", ""]
+    if note.get("fail_streak"):
+        lines += [f"This is failed round {note['fail_streak']} in a row; the next one waits {gap_minutes(note['fail_streak'])} minutes.", ""]
+    lines += [f"## Forge round {note['round_id']}", "",
              f"flynnos `{note['flynnos_sha'][:12]}`, trigger {note['trigger']}, seed {note['seed']}, "
              f"{note['minutes']} min{', stopped early (main moved)' if note.get('stale') else ''}.", "",
              "| job | kind | state | result | minutes |", "| --- | --- | --- | --- | --- |"]
@@ -330,7 +355,9 @@ def cmd_next(a):
     try:
         note = json.loads(Path(a.round).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        note = {"minutes": 0}  # the round job died before it wrote one: still wait out the minimum gap
+        # the round job died before it wrote one: count it as a failed round on top of the last one
+        prev = gh.prev_round(os.environ.get("GITHUB_RUN_ID", ""))
+        note = {"minutes": 0, "fail_streak": int((prev or {}).get("fail_streak") or 0) + 1}
     own = str(os.environ.get("GITHUB_RUN_ID", ""))
     # the repo variable is read when this job starts, at the end of the round: the chain stops at the next link
     switch = os.environ.get("FORGE_CONTINUOUS", "")
@@ -341,7 +368,7 @@ def cmd_next(a):
     print(f"next round: {why}")
     if not ok:
         return 0
-    wait = MIN_ROUND_MINUTES * 60 - note["minutes"] * 60
+    wait = gap_minutes(int(note.get("fail_streak") or 0)) * 60 - note["minutes"] * 60
     if wait > 0:
         time.sleep(wait)
     gh.dispatch("forge-round.yml", {"trigger": "chain"})

@@ -80,6 +80,16 @@ class DigestTests(unittest.TestCase):
         jwt = {x["key"]: x for x in ds[-1]["finds"]}[f"{SCRUB}:leak:jwt+b64"]
         self.assertEqual((jwt["count"], jwt["of"], jwt["flaky"]), (1, 3, False))
 
+    def test_a_new_find_in_the_latest_round_only_is_not_flaky(self):
+        state = D.empty_state()
+        for i in range(6):
+            note = round_note(i, hour(20, 10 + i))
+            sigs = [("token+plain", True)] + ([("fresh+one", True)] if i == 5 else [])
+            D.add_round(state, D.entry_from_round(note, runs_for(i, note, sigs, TM.dialect(0.9, 0)), state["last_score"]))
+            d = D.make_digest(state, [note["round_id"]], datetime(2026, 12, 20, 10 + i, 30, tzinfo=timezone.utc))
+        fresh = {x["key"]: x for x in d["finds"]}[f"{SCRUB}:leak:fresh+one"]
+        self.assertEqual((fresh["count"], fresh["of"], fresh["flaky"]), (1, 6, False))
+
     def test_three_failures_in_a_row_is_a_find_two_are_not(self):
         state, ds, _ = self.play()
         keys = {x["key"]: x for x in ds[-1]["finds"]}
@@ -88,6 +98,20 @@ class DigestTests(unittest.TestCase):
         self.assertNotIn(f"{DIALECT}:job_failing:streak", {x["key"] for x in ds[4]["finds"]})   # only 2 by round 4
         # one failed run is never a find on its own
         self.assertFalse([k for k in keys if k.endswith(":other:run-failed")])
+
+    def test_three_failed_rounds_in_a_row_are_a_find(self):
+        state = D.empty_state()
+        for i in range(3):
+            note = round_note(i, hour(20, 10 + i))
+            note["fail_streak"] = i
+            D.add_round(state, D.entry_from_round(note, runs_for(i, note, [], TM.dialect(0.9, 0)), state["last_score"]))
+        keys = {f["key"] for f in D.summarize(state, [])[0]}
+        self.assertNotIn("forge-round:job_failing:rounds", keys)
+        note = round_note(3, hour(20, 13))
+        note["fail_streak"] = 3
+        D.add_round(state, D.entry_from_round(note, runs_for(3, note, [], TM.dialect(0.9, 0)), state["last_score"]))
+        f = {x["key"]: x for x in D.summarize(state, [])[0]}["forge-round:job_failing:rounds"]
+        self.assertEqual((f["kind"], f["count"]), ("job_failing", 3))
 
     def test_stats_and_failed_jobs(self):
         state, ds, _ = self.play()

@@ -163,17 +163,19 @@ inputs it always had.
 
 * **Back to back.** Three jobs in `forge-round.yml`: `round` (dispatch and wait), `digest`, `next` (dispatch the
   next round). The concurrency group `forge-round` allows one running round and one waiting; `next` also refuses
-  to dispatch while another round is queued or running, so there is never a double. A minimum of 10 minutes per
-  round stops a chain of instantly failing rounds from spinning.
+  to dispatch while another round is queued or running, so there is never a double. Between rounds there is a
+  gap of at least 10 minutes. After rounds in which every job failed the gap grows: 10, 20, 40 minutes, and
+  3 hours from the third failed round in a row, which the digest also files as a find
+  (`forge-round:job_failing:rounds`).
 * **No new secret.** Dispatching uses the job's own `GITHUB_TOKEN` with `actions: write`. A `workflow_dispatch`
   made with the default token does start a run (the one event GitHub allows it), so there is no PAT and no app
   secret, and `workflow_run` chaining is not used. Publishing a draft PR to flynnos still uses
   `FORGE_FLYNNOS_TOKEN` as before, in each job's own publish step.
 * **Kill switch.** Set the repository variable `FORGE_CONTINUOUS` to `off` (Settings, Secrets and variables,
   Actions, Variables). The running round finishes; its `next` job reads the variable and stops the chain.
-  Cancelling a running `forge-round` run also stops the chain. To start again, delete the variable (or set it to
-  anything but `off`) and run `forge-round` by hand (Actions, forge-round, Run workflow); a manual run always runs
-  one round, and continues the chain unless the variable says `off`.
+  Cancelling a running `forge-round` run also stops the chain. To resume the chain you must delete the variable
+  (or set it to anything but `off`) and run `forge-round` by hand (Actions, forge-round, Run workflow). A hand run
+  while the variable is `off` runs one round only and then stops; its summary says so.
 * **Backstop.** `forge-round-backstop` runs hourly on cron (GitHub may run it hours late; nothing depends on it).
   It starts a round only if none has started in the last 3 hours and none is waiting, and never while the switch
   is `off`.
@@ -234,7 +236,7 @@ keeps a 24-hour ring of rounds in `forge-digest-state.json`. The artifact `forge
 
 * `forge-digest.json` (version 2, read by the importer on ARCADE): every find of the last 24 hours, deduplicated
   by key across rounds, each with `count` and `of` ("seen in 9 of 14 rounds"; `of` is the rounds in which its job
-  ran), `first_round`, `last_round` and `flaky` (seen in one round only, though its job ran in 4 or more). Also
+  ran), `first_round`, `last_round` and `flaky` (seen in one round only while its job ran in 4 or more rounds after it first showed up; a brand-new find is never flaky). Also
   `open_keys`, `gone`, and `stats`: rounds today, rounds in the window, median round minutes, jobs that failed or
   timed out in the latest round.
 * a job that fails or times out in **3 rounds in a row** becomes a find of kind `job_failing` (key

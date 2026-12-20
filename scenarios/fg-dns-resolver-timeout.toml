@@ -1,0 +1,36 @@
+id = "fg-dns-resolver-timeout"
+title = "Alpine: DNS resolver points to a dead documentation server causing lookups to timeout"
+target = "container-alpine"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "file"
+template_hint = "timeout resolving"
+
+[inject]
+steps = [
+  '''
+cat > /etc/resolv.conf <<'EOF'
+nameserver 203.0.113.25
+EOF
+logger -t pg-dns "resolving 192.0.2.1.example.com (203.0.113.25) [0x10000004]"
+logger -t pg-dns "timeout resolving 192.0.2.1.example.com (203.0.113.25)"
+logger -t pg-dns "resolving 192.0.2.1.example.com (203.0.113.25) [0x10000004]"
+logger -t pg-dns "timeout resolving 192.0.2.1.example.com (203.0.113.25)"
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+cat > /etc/resolv.conf <<'EOF'
+nameserver 192.0.2.1
+EOF
+  ''',
+]

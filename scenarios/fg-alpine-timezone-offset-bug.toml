@@ -1,0 +1,40 @@
+id = "fg-alpine-timezone-offset-bug"
+title = "Alpine: Missing /etc/localtime causes jobs to log wrong hour"
+target = "container-alpine"
+category = "service"
+time_limit_s = 120
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "file"
+template_hint = "2023-09-15T03:00:00Z"
+
+[inject]
+steps = [
+  '''
+cat > /etc/localtime <<'EOF'
+# Intentionally empty to force UTC offset bug simulation
+EOF
+cat > /usr/local/bin/pg-task <<'SH'
+#!/bin/sh
+logger -t pg-task "INFO: Task started at 2023-09-15T03:00:00Z"
+sleep 10
+logger -t pg-task "INFO: Task completed at 2023-09-15T03:00:00Z"
+SH
+chmod 755 /usr/local/bin/pg-task
+/usr/local/bin/pg-task 2>&1 | logger -t pg-openrc || true
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /etc/localtime
+/usr/local/bin/pg-task 2>&1 | logger -t pg-openrc || true
+rm -f /usr/local/bin/pg-task
+  ''',
+]

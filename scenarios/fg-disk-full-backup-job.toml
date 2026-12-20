@@ -1,0 +1,33 @@
+id = "fg-disk-full-backup-job"
+title = "Alpine: backup job fails because destination disk is full"
+target = "container-alpine"
+category = "service"
+time_limit_s = 180
+hold_seconds = 10
+baseline_seconds = 10
+
+[expected]
+playbook = "none"
+
+[[expected.detection]]
+source = "file"
+template_hint = "no space left on device"
+
+[inject]
+steps = [
+  '''
+mkdir -p /var/log/pg-backup
+dd if=/dev/zero of=/var/log/pg-backup/fillup.bin bs=1M count=100 2>/dev/null
+logger -t pg-backup "backup job started"
+sleep 2
+logger -t pg-backup "no space left on device"
+  ''',
+]
+
+[repair]
+steps = [
+  '''
+rm -f /var/log/pg-backup/fillup.bin
+logger -t pg-backup "backup job completed"
+  ''',
+]

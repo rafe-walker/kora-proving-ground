@@ -178,9 +178,10 @@ def _change(name, score, prev_score):
     return "better" if (d > 0) == higher else "worse"
 
 
-def build(date, runs, prev):
-    """runs: {job: {"run": {...} | None, "files": {name: parsed json}, "tested": {...}|None, "buildfail": {...}|None}}
-    prev: the earlier forge-morning.json (dict) or None. Returns the forge-morning.json dict."""
+def collect(runs, prev):
+    """The per-job half of `build`, shared with forge.digest: -> (jobs, cands, shas, carried, prev_open).
+    runs: {job: {"run": {...} | None, "files": {name: parsed json}, "tested": {...}|None, "buildfail": {...}|None}}
+    prev: the earlier forge-morning.json (dict) or None. cands are (job, kind, id, title, detail, run_id)."""
     prev = prev if isinstance(prev, dict) and prev.get("v") == VERSION else None
     prev_jobs = {j["name"]: j for j in (prev or {}).get("jobs", [])}
     prev_open = set((prev or {}).get("open_keys", []))
@@ -229,6 +230,12 @@ def build(date, runs, prev):
         jobs.append({"name": name, "conclusion": (run or {}).get("conclusion") or ("none" if not run else "running"),
                      "status": (run or {}).get("status") or "none", "score": score, "prev_score": prev_score,
                      "change": change, "run_id": run_id, "flynnos_sha": sha})
+    return jobs, cands, shas, carried, prev_open
+
+
+def build(date, runs, prev):
+    """runs and prev as in `collect`. Returns the forge-morning.json dict."""
+    jobs, cands, shas, carried, prev_open = collect(runs, prev)
     keys, finds, per_job = set(), [], Counter()
     for name, kind, ident, title, detail, run_id in cands:
         key = f"{name}:{kind}:{ident}"

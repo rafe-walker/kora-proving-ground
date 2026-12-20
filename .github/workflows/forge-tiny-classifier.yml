@@ -1,4 +1,5 @@
 name: forge-tiny-classifier
+run-name: ${{ inputs.round_id && format('forge-tiny-classifier [{0}]{1}', inputs.round_id, inputs.fixed_key && format(' [key {0}]', inputs.fixed_key) || '') || 'forge-tiny-classifier' }}
 
 # Forge job G: the teacher and the tiny classifier. A pinned GGUF model only
 # *labels* log lines by area (twice each); a plain program keeps the labels the
@@ -8,13 +9,22 @@ name: forge-tiny-classifier
 # Only the publish job may write: a draft PR to flynnos with FORGE_FLYNNOS_TOKEN,
 # otherwise an issue here. Never merged by itself. See forge/classify/README.md.
 on:
-  schedule:
-    # 11:20 UTC every day is 04:20 in Phoenix.
-    - cron: "20 11 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
+      fixed_key:
+        description: "Set by forge-round: what this fixed job's result depends on (flynnos sha and kp commit); it is in the run name so the next round can see it was done"
+        required: false
+        default: ""
       flynnos_ref:
-        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; a scheduled run always tests the head of main)"
+        description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; forge-round passes the sha of the head of main)"
         required: false
         default: ""
       models:
@@ -32,6 +42,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-tiny-classifier
@@ -95,7 +110,7 @@ jobs:
         with:
           name: forge-classify-prep
           path: prep-out/
-          retention-days: 14
+          retention-days: 3
 
   generate:
     name: generate (${{ matrix.model }})
@@ -144,7 +159,7 @@ jobs:
           name: forge-classify-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
 
   judge:
@@ -195,7 +210,7 @@ jobs:
           name: forge-board-classify
           path: forge-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: [plan, judge]

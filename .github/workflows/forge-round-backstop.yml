@@ -1,0 +1,29 @@
+name: forge-round-backstop
+
+# The safety net under the back-to-back chain (forge-round.yml). GitHub's scheduler can
+# run hours late, so nothing relies on this: it only starts a round when the chain has
+# broken, that is when no round has started in the last 3 hours and none is waiting.
+# It does nothing while the repo variable FORGE_CONTINUOUS is `off`.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  backstop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start a round if the chain is broken
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORGE_CONTINUOUS: ${{ vars.FORGE_CONTINUOUS }}
+        run: python3 -m forge.round backstop

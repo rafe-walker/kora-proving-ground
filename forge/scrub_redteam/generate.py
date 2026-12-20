@@ -154,8 +154,17 @@ def parse_lines(content, attack):
     return out
 
 
+def round_seed():
+    """The forge-round seed (FORGE_ROUND_SEED, digits only), or 0 outside a round."""
+    v = os.environ.get("FORGE_ROUND_SEED", "")
+    return int(v) if v.isdigit() and len(v) <= 12 else 0
+
+
 def ask(base, messages, sampler, n_predict, seed):
-    body = {"messages": messages, "max_tokens": n_predict, "seed": seed, "stream": False,
+    # Every job's sampler seed is a fixed number per request, so without this a nightly
+    # would ask the model the same thing again. The round seed makes each round new;
+    # at temperature 0 (the fixed jobs) the seed changes nothing.
+    body = {"messages": messages, "max_tokens": n_predict, "seed": (seed + round_seed()) % 2147483647, "stream": False,
             "chat_template_kwargs": {"enable_thinking": False},
             "temperature": sampler["temperature"], "top_p": sampler["top_p"], "top_k": sampler["top_k"],
             "min_p": sampler["min_p"]}

@@ -1,4 +1,5 @@
 name: forge-injection-shield
+run-name: ${{ inputs.round_id && format('forge-injection-shield [{0}]', inputs.round_id) || 'forge-injection-shield' }}
 
 # Forge job K: prompt-injection shield. A pinned model writes hostile log lines
 # (plus eight fixed ones) and then, as the explainer job H will use, reads
@@ -7,11 +8,16 @@ name: forge-injection-shield
 # random canary token and for the fixed four-line format: no model grades
 # anything. Only the publish job may write: one rolling issue. See forge/shield/README.md.
 on:
-  schedule:
-    # 10:40 UTC every day is 03:40 in Phoenix.
-    - cron: "40 10 * * *"
   workflow_dispatch:
     inputs:
+      round_id:
+        description: "Set by forge-round: the round this run belongs to (empty for a hand-started run)"
+        required: false
+        default: ""
+      round_seed:
+        description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
+        required: false
+        default: ""
       models:
         description: "Comma-separated model ids from forge/models.json (empty: qwen35-4b)"
         required: false
@@ -27,6 +33,11 @@ on:
         default: false
 
 permissions: {}
+
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+env:
+  FORGE_ROUND_SEED: ${{ inputs.round_seed }}
+  FORGE_ROUND_ID: ${{ inputs.round_id }}
 
 concurrency:
   group: forge-injection-shield
@@ -97,7 +108,7 @@ jobs:
           name: forge-shield-gen-${{ matrix.model }}
           path: gen-out/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3
 
 
   judge:
@@ -130,7 +141,7 @@ jobs:
           name: forge-board-shield
           path: forge-out/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
   publish:
     needs: judge

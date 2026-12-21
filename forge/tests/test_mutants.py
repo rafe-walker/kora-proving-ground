@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from forge.mutants import baseline as BL  # noqa: E402
 from forge.mutants import judge as J  # noqa: E402
 from forge.mutants import merge as M  # noqa: E402
 from forge.mutants import pick as K  # noqa: E402
@@ -21,6 +22,51 @@ from forge.mutants import plan as PL  # noqa: E402
 def rec(i, file="crates/kora-core/src/scrub.rs", line=1, genre="BinaryOperator", fn_lines=10, tokens=500, io=()):
     return {"id": f"t{i}", "file": file, "line": line, "mutant_genre": genre, "in_test_code": False,
             "prompt_tokens_trimmed": tokens, "features": {"fn_lines": fn_lines, "touches_io": list(io), "in_main_rs": False}}
+
+
+BASELINE_SLOW = """Found 96 mutants to test
+OUT  Unmutated baseline in 19s build + 60s test
+ wait_for_device_is_capped_and_runs_nothing ... ok
+
+result: Timeout
+"""
+
+
+class BaselineTimeoutTests(unittest.TestCase):
+    """FT-1299: a baseline that only ran out of time is not "flynnos did not build"."""
+
+    def test_a_timed_out_baseline_is_told_apart(self):
+        self.assertTrue(BL.baseline_timed_out(BASELINE_SLOW))
+
+    def test_a_failed_baseline_is_not_a_timeout(self):
+        self.assertFalse(BL.baseline_timed_out(BASELINE_SLOW.replace("Timeout", "Failure")))
+        self.assertFalse(BL.baseline_timed_out("error[E0432]: unresolved import\nERROR cargo build failed"))
+        self.assertFalse(BL.baseline_timed_out(""))
+        self.assertFalse(BL.baseline_timed_out(None))
+
+    def test_a_mutant_timeout_after_the_baseline_is_not_the_baseline(self):
+        text = "OUT  Unmutated baseline in 19s build + 20s test\nresult: Success\ncaught   scrub.rs:1\nresult: Timeout\n"
+        self.assertFalse(BL.baseline_timed_out(text))
+
+    def test_cli_exit_codes(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "run.log"
+            p.write_text(BASELINE_SLOW, encoding="utf-8")
+            self.assertEqual(BL.main([str(p)]), 0)
+            p.write_text("result: Success\n", encoding="utf-8")
+            self.assertEqual(BL.main([str(p)]), 1)
+            self.assertEqual(BL.main([str(Path(d) / "missing.log")]), 1)
+            self.assertEqual(BL.main([]), 2)
+
+    def test_a_baseline_timeout_shard_counts_as_failed_not_as_flynnos_failing(self):
+        with tempfile.TemporaryDirectory() as d:
+            sh = Path(d) / "shards" / "forge-mutants-shard-0"
+            sh.mkdir(parents=True)
+            (sh / "shard.json").write_text(json.dumps({"shard": 0, "of": 1, "exit_code": 4, "status": "baseline_timeout",
+                                                       "partial": False, "baseline_failed": False, "minutes": 5}), encoding="utf-8")
+            s = M.merge(Path(d) / "shards", [0], Path(d) / "out")
+            self.assertFalse(s["baseline_failed"])
+            self.assertEqual(s["shards_failed"], 1)
 
 
 class PlanTests(unittest.TestCase):

@@ -162,5 +162,30 @@ class DigestTests(unittest.TestCase):
         self.assertIn("Gone:", daily)
 
 
+class NoDataBaselineTests(unittest.TestCase):
+    """A round that scored nothing keeps the last real score as the baseline (FT-1310)."""
+
+    def test_baseline_survives_a_no_data_round(self):
+        state = D.empty_state()
+        job = "forge-tiny-classifier"
+
+        def add(i, started, files):
+            note = round_note(i, started)
+            note["jobs"] = {job: {"kind": "fixed", "state": "ran", "conclusion": "success", "run_id": str(i), "minutes": 5.0}}
+            runs = {job: TM.run(str(i), SHA, files)}
+            e = D.entry_from_round(note, runs, state["last_score"], state.get("last_sha"))
+            D.add_round(state, e)
+            return e
+
+        add(1, hour(20, 1), TM.classify({"n": 113, "correct": 30}))
+        e2 = add(2, hour(20, 2), TM.classify(None))
+        self.assertNotIn("accuracy", e2["jobs"][job]["score"])
+        self.assertEqual(e2["jobs"][job]["change"], "missing")
+        self.assertEqual(state["last_score"][job]["accuracy"], 0.2655)
+        e3 = add(3, hour(20, 3), TM.classify({"n": 113, "correct": 30}))
+        self.assertEqual(e3["jobs"][job]["change"], "same")
+        self.assertEqual(state["last_sha"][job], SHA)
+
+
 if __name__ == "__main__":
     unittest.main()

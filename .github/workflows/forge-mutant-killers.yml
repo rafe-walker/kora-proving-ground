@@ -221,10 +221,25 @@ jobs:
           set +e
           # The cap is shorter than the job timeout: INT lets cargo-mutants stop cleanly
           # (its outcomes.json already holds every mutant it finished), KILL follows 2 minutes later.
-          timeout --signal=INT --kill-after=120 "${CAP_MIN}m" \
-            "${limit[@]}" cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
-            --timeout 60 --build-timeout 300 --output ../mutants-run
+          # --timeout also limits the unmutated baseline, which took 60 s on a cold slow runner
+          # (FT-1299: "flynnos did not build"). So a baseline that only timed out is run again with a
+          # longer limit; the log is kept in baseline-run.log to tell the two apart.
+          run_mutants() {
+            timeout --signal=INT --kill-after=120 "${CAP_MIN}m" \
+              "${limit[@]}" cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
+              --timeout "$1" --build-timeout 300 --output ../mutants-run 2>&1 | tee ../baseline-run.log
+            return "${PIPESTATUS[0]}"
+          }
+          run_mutants 60
           code=$?
+          if [ "$code" = 4 ] && (cd .. && python3 -m forge.mutants.baseline baseline-run.log); then
+            echo "::warning::the baseline tests only timed out at 60 s; running the shard again with 300 s"
+            run_mutants 300
+            code=$?
+            if [ "$code" = 4 ] && (cd .. && python3 -m forge.mutants.baseline baseline-run.log); then
+              code=baseline_timeout
+            fi
+          fi
           set -e
           kill "$watch" 2>/dev/null || true
           cd ..
@@ -255,6 +270,10 @@ jobs:
             124|137|none)
               status=partial; partial=true
               echo "::warning::shard $SHARD_K/$SHARD_N stopped early (exit $code, cap ${CAP_MIN} min); keeping what it finished" ;;
+            baseline_timeout)
+              # not a flynnos failure: the unmutated tests were too slow even at 300 s (a Forge problem)
+              status=baseline_timeout; fail=true
+              echo "::error::the baseline tests timed out at 300 s; not recorded as build_failed" ;;
             4)
               status=baseline_failed; baseline=true; fail=true
               echo "::error::flynnos did not build or its baseline tests failed (cargo-mutants exit 4)" ;;
@@ -277,6 +296,7 @@ jobs:
           done
           dmesg 2>/dev/null | grep -i "out of memory\|oom-kill" | tail -3 || true
           [ "$code" = none ] && code=null
+          [ "$code" = baseline_timeout ] && code=4
           printf '{"shard": %s, "of": %s, "exit_code": %s, "status": "%s", "partial": %s, "baseline_failed": %s, "minutes": %s}\n' \
             "$SHARD_K" "$SHARD_N" "$code" "$status" "$partial" "$baseline" "$minutes" > shard-out/shard.json
           cat shard-out/shard.json

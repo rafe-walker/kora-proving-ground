@@ -66,11 +66,13 @@ def _clip(s, n):
 
 # ------------------------------------------------------------------ one round
 
-def entry_from_round(note, runs, last_score):
+def entry_from_round(note, runs, last_score, last_sha=None):
     """One round's result, from its round.json and the loaded job results (morning.load_dir shape).
     last_score: {job: score} of the newest earlier result, for regression and change."""
     ran = {n: r for n, r in runs.items() if note["jobs"].get(n, {}).get("state") == "ran"}
-    prev = {"v": M.VERSION, "jobs": [{"name": n, "score": s} for n, s in last_score.items()], "open_keys": []}
+    last_sha = last_sha or {}
+    prev = {"v": M.VERSION, "jobs": [{"name": n, "score": s, "flynnos_sha": last_sha.get(n, "")}
+                                     for n, s in last_score.items()], "open_keys": []}
     jobs, cands, _shas, _carried, _po = M.collect(ran, prev)
     jobs_out, finds = {}, {}
     for j in jobs:
@@ -109,7 +111,10 @@ def add_round(state, entry):
     state["history"] = [e for e in state["history"] if e["started"] >= cut][-MAX_HISTORY:]
     for n, j in entry["jobs"].items():
         if j["state"] == "ran" and j["score"]:
-            state["last_score"][n] = j["score"]
+            # merged, so a round that scored a key with no data keeps the last real value as the baseline
+            state["last_score"][n] = {**state["last_score"].get(n, {}), **j["score"]}
+            if j.get("flynnos_sha"):
+                state.setdefault("last_sha", {})[n] = j["flynnos_sha"]
     return state
 
 
@@ -340,7 +345,7 @@ def cmd_build(a):
     for note in notes:
         dest = work / f"boards-{note['round_id']}"
         download_round(note, repo, dest)
-        entry = entry_from_round(note, M.load_dir(dest), state["last_score"])
+        entry = entry_from_round(note, M.load_dir(dest), state["last_score"], state.get("last_sha"))
         add_round(state, entry)
         new_ids.append(note["round_id"])
         print(f"digest: round {note['round_id']} merged")

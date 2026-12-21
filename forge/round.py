@@ -27,7 +27,6 @@ import os
 import re
 import secrets
 import statistics
-import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -37,6 +36,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from forge import flynnos_ref as R  # noqa: E402
+from forge import ghcall  # noqa: E402
 
 VERSION = 1
 BUDGET = 16               # of the account's 20 concurrent jobs: 1 for this job, 3 headroom
@@ -105,7 +105,7 @@ class Gh:
         self.repo, self.branch, self.flynnos_repo = repo, branch, flynnos_repo
 
     def _gh(self, args, check=True):
-        out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=300, check=False)
+        out = ghcall.call(["gh", *args])
         if check and out.returncode:
             raise RuntimeError(f"gh {' '.join(args[:3])} failed: {out.stderr.strip()[:300]}")
         return out.stdout

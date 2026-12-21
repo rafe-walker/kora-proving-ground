@@ -15,12 +15,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from forge import ghcall
+
 LABEL = ("forge", "5319e7", "Made by Kora Forge; a person reviews it, it is never merged by itself")
 IDENTITY = ("Joshua Bryan", "45343084+rafe-walker@users.noreply.github.com")
 
 
 def run(args, check=True):
-    r = subprocess.run(args, capture_output=True, text=True, errors="replace", check=False)
+    r = ghcall.call(args)
     if check and r.returncode:
         raise RuntimeError(f"{args[0]} {args[1] if len(args) > 1 else ''} failed: {r.stderr.strip()[:300]}")
     return r.stdout

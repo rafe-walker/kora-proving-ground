@@ -35,7 +35,6 @@ import argparse
 import json
 import os
 import statistics
-import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +42,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from forge import ghcall  # noqa: E402
 from forge import morning as M  # noqa: E402
 
 VERSION = 2
@@ -262,7 +262,7 @@ def render_daily(state, d, now):
 # ------------------------------------------------------------------ gathering
 
 def _gh(args, check=True):
-    out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=300, check=False)
+    out = ghcall.call(["gh", *args])
     if check and out.returncode:
         raise RuntimeError(f"gh {' '.join(args[:3])} failed: {out.stderr.strip()[:300]}")
     return out

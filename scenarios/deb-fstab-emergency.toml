@@ -10,6 +10,7 @@ baseline_seconds = 10
 # Gap review (FT-1379): was a gap, but systemd cannot mount /mnt/pg-data (a *.mount unit fails): mount_missing matches by unit name.
 playbook = "mount_missing"
 plan = ["mount:@m", "verify:mount_present:@m"]
+untestable = "the VM reboots into emergency mode, which ends the Tentacle process that was watching; the broken boot is only read back from the journal afterwards, so the real Tentacle never sees the mount unit fail live"
 
 [[expected.detection]]
 source = "journal"

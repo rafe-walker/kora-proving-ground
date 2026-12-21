@@ -1,7 +1,7 @@
-# Expectation (FT-1379 review): StartLimitIntervalSec=0 means systemd never gives up, so it never
-# logs "Start request repeated too quickly" and restart_loop (which needs that line) cannot match.
-# What systemd really logs for every exit is "Failed with result 'exit-code'.", which is unit_failed.
-# The give-up case is its own scenario: unit-start-limit-hit.
+# A service that crashes for ever is a crash loop. With StartLimitIntervalSec=0 systemd never gives up,
+# so it never writes "Start request repeated too quickly" and restart_loop cannot match today (FT-1384
+# teaches Kora loops without a start limit). unit_failed plans a restart of the same unit: that is
+# reported as "noticed, wrong fix", never as caught. Counterpart with a start limit: unit-start-limit-hit.
 id = "unit-crash-loop"
 title = "A systemd unit crashes and restarts in a loop"
 target = "runner"
@@ -11,8 +11,10 @@ hold_seconds = 30
 baseline_seconds = 10
 
 [expected]
-playbook = "unit_failed"
-plan = ["reset_failed_unit:pg-crashloop.service", "restart_unit:pg-crashloop.service", "verify:unit_active:pg-crashloop.service"]
+playbook = "restart_loop"
+plan = ["record:restart_loop"]
+related_playbooks = ["unit_failed"]
+related_target = "pg-crashloop"
 
 [[expected.detection]]
 source = "journal"

@@ -1,0 +1,7 @@
+{
+  "note": "Units that fail by themselves on the GitHub-hosted runner (its cloud disk is not there to fsck or wait for). Plans the Tentacle makes about them are runner noise, not about the injected fault. Exact names only; add one only after seeing it in a bundle.",
+  "units": [
+    "systemd-fsck@dev-disk-cloud-resource\\x2dpart1.service",
+    "dev-disk-cloud-resource\\x2dpart1.device"
+  ]
+}

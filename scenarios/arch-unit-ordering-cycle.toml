@@ -9,6 +9,7 @@ baseline_seconds = 10
 [expected]
 playbook = "service_order_cycle"
 plan = ["record:service_order_cycle"]
+triage = { side = "playbook", note = "service_order_cycle wants source journal; the Tentacle labels a message from systemd (PID 1) as source systemd (hints 2 of 2 seen). Kora bug, FT-1383" }
 
 [[expected.detection]]
 source = "journal"

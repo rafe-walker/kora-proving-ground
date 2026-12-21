@@ -38,7 +38,7 @@ def event(at, message, source="kmsg"):
 
 
 def make_bundle(root, sid, expected="oom_kill", plan=None, wanted=None, lines=(), status="started", alive=True,
-                result="ok", target="runner", detections=None, collector="tentacle"):
+                result="ok", target="runner", detections=None, collector="tentacle", truth_extra=None, exited=None):
     b = Path(root) / sid
     (b / "extra").mkdir(parents=True)
     truth = {"schema": 1, "scenario_id": sid, "category": "memory", "target": target,
@@ -46,10 +46,13 @@ def make_bundle(root, sid, expected="oom_kill", plan=None, wanted=None, lines=()
              "expected_detections": detections or [{"source": "kernel", "template_hint": "Out of memory"}],
              "expected_playbook": expected, "expected_playbook_wanted": wanted, "expected_plan": plan,
              "result": {"status": result, "error": ""}}
+    truth.update(truth_extra or {})
     (b / "truth.json").write_text(json.dumps(truth))
     (b / "meta.json").write_text(json.dumps({"bundle_schema": 1, "collector": collector}))
     if status:
         doc = {"state": status, "version": "tentacle 0.3.99", "alive_at_stop": alive}
+        if exited is not None:
+            doc["exited_cleanly"] = exited
         if status == "cannot_run":
             doc["error"] = "exec format error"
         (b / "extra" / "tentacle-status.json").write_text(json.dumps(doc))
@@ -100,15 +103,18 @@ class Scoring(unittest.TestCase):
         s = self.score("wrong", lines=[would_have("restart_loop", T0 + 1000, [("record", ["restart_loop"])])])
         self.assertEqual(s["outcome"], "wrong_playbook")
         self.assertEqual(s["extra_playbooks"], {"restart_loop": 1})
-        s = self.score("missed", lines=[would_have("new_template", T0 + 1000, [("record", ["new_template"])])])
-        self.assertEqual(s["outcome"], "missed")
+        s = self.score("missed", lines=[would_have("new_template", T0 + 1000, [("record", ["new_template"])]),
+                                        event(T0 + 500, "Out of memory: Killed process 1")])
+        self.assertEqual(s["outcome"], "missed")        # the Tentacle saw the line and Kora planned nothing
         self.assertEqual(s["novel_in_window"], 1)
+        s = self.score("unseen", lines=[would_have("new_template", T0 + 1000, [("record", ["new_template"])])])
+        self.assertEqual(s["outcome"], "unseen")        # not one expected line reached the Tentacle
         self.assertEqual(s["hints"]["unseen"], ["Out of memory"])
 
     def test_window_edges(self):
         late = T0 + 35_000 + L.GRACE_MS
         self.assertEqual(self.score("on_edge", lines=[would_have("oom_kill", late, [("record", ["oom_kill"])])])["outcome"], "caught")
-        s = self.score("past_edge", lines=[would_have("oom_kill", late + 1, [("record", ["oom_kill"])])])
+        s = self.score("past_edge", lines=[event(T0 + 5, "Out of memory"), would_have("oom_kill", late + 1, [("record", ["oom_kill"])])])
         self.assertEqual(s["outcome"], "missed")
         self.assertEqual(s["plans_after_window"], 1)
 
@@ -146,7 +152,7 @@ class Scoring(unittest.TestCase):
         # The same fault with docker started is a miss.
         b = make_bundle(self.dir, "sawdocker", detections=[{"source": "docker", "template_hint": "container die"}], lines=[])
         (b / "extra" / "tentacle.err").write_text("tentacle: started: device pg, warn mode, collectors kmsg,journal,docker, quiet: x\n")
-        self.assertEqual(L.score_bundle(b, {"names": ["oom_kill"]})["outcome"], "missed")
+        self.assertEqual(L.score_bundle(b, {"names": ["oom_kill"]})["outcome"], "unseen")
 
     def test_a_fault_the_tentacle_saw_under_another_source_is_not_blind(self):
         ev = {"kind": "event", "event": {"time_ms": T0 + 5, "source": "journal", "message": "disk is full"}}
@@ -166,6 +172,39 @@ class Scoring(unittest.TestCase):
                                            {"source": "journal", "template_hint": "not there"}], lines=[ev])
         self.assertEqual(s["hints"]["seen"], 2)
         self.assertEqual(s["hints"]["unseen"], ["not there"])
+
+    def test_a_plan_about_the_right_thing_from_another_playbook_is_not_caught(self):
+        extra = {"expected_related": ["unit_failed"], "expected_related_target": "pg-crashloop"}
+        got = would_have("unit_failed", T0 + 500, [("restart_unit", ["pg-crashloop.service"])])
+        s = self.score("wrongfix", expected="restart_loop", plan=["record:restart_loop"], truth_extra=extra, lines=[got],
+                       playbooks={"names": ["restart_loop", "unit_failed"]})
+        self.assertEqual(s["outcome"], "noticed_wrong_fix")
+        other = would_have("unit_failed", T0 + 500, [("restart_unit", ["something-else.service"])])
+        s = self.score("otherunit", expected="restart_loop", truth_extra=extra, lines=[other],
+                       playbooks={"names": ["restart_loop", "unit_failed"]})
+        self.assertEqual(s["outcome"], "wrong_playbook")
+
+    def test_runner_noise_is_counted_apart_and_never_scored(self):
+        noisy = would_have("unit_failed", T0 + 500, [("restart_unit", ["x"])])
+        noisy["would_have"]["trigger"]["unit"] = "systemd-fsck@dev-disk-cloud-resource\\x2dpart1.service"
+        b = make_bundle(self.dir, "noise", expected="gap", wanted="disk_full", lines=[noisy])
+        s = L.score_bundle(b, {"names": ["oom_kill"]}, noise={"systemd-fsck@dev-disk-cloud-resource\\x2dpart1.service"})
+        self.assertEqual(s["outcome"], "gap_silent")
+        self.assertEqual(s["runner_noise_plans"], 1)
+        s = L.score_bundle(b, {"names": ["oom_kill"]}, noise=set())
+        self.assertEqual(s["outcome"], "gap_noticed")
+        self.assertTrue(L.load_noise())     # the real list is not empty
+
+    def test_a_tentacle_that_had_to_be_killed_counts_as_died(self):
+        s = self.score("killed", lines=[event(T0, "x")], exited=False)
+        self.assertEqual(s["outcome"], "tentacle_died")
+
+    def test_untestable_and_triage_are_carried(self):
+        s = self.score("untest", truth_extra={"expected_untestable": "reboots"}, lines=[])
+        self.assertEqual(s["outcome"], "not_testable")
+        s = self.score("tri", truth_extra={"expected_triage": {"side": "playbook", "note": "wants app"}}, lines=[event(T0 + 5, "Out of memory")])
+        self.assertEqual(s["outcome"], "missed")
+        self.assertEqual(s["triage"], {"side": "playbook", "note": "wants app"})
 
     def test_masked_when_the_warm_up_already_used_the_playbook(self):
         s = self.score("masked", lines=[would_have("oom_kill", T0 - 8000, [("record", ["oom_kill"])])])
@@ -221,7 +260,7 @@ class Scoring(unittest.TestCase):
 
     def test_failed_runs_are_not_scored(self):
         self.assertEqual(self.score("inj", result="inject_failed", lines=[])["outcome"], "invalid_run")
-        s = self.score("timelimit", result="time_limit", lines=[])
+        s = self.score("timelimit", result="time_limit", lines=[event(T0 + 5, "Out of memory")])
         self.assertEqual(s["outcome"], "missed")
         self.assertTrue(s["careful"])
 
@@ -279,6 +318,19 @@ class Table(unittest.TestCase):
         self.assertEqual(t["totals"]["not_scored"], 2)
         self.assertEqual(sorted(sum((n["scenarios"] for n in t["not_scored"] if n["outcome"] == "no_score"), [])), ["b", "c"])
         self.assertIn("no_score", L.render_md(t))
+
+    def test_unseen_and_wrong_fix_have_their_own_counts_and_triage_is_listed(self):
+        def s(sid, o, **kw):
+            d = {"format": L.SCORE_FORMAT, "scenario_id": sid, "outcome": o, "expected": {"playbook": "oom_kill"}, "runner_noise_plans": 2}
+            d.update(kw)
+            return d
+        t = L.aggregate([s("a", "unseen"), s("b", "noticed_wrong_fix", triage={"side": "playbook", "note": "n"}), s("c", "missed")], {})
+        tot = t["totals"]
+        self.assertEqual((tot["unseen"], tot["noticed_wrong_fix"], tot["missed"], tot["caught"], tot["runner_noise_plans"]), (1, 1, 1, 0, 6))
+        self.assertEqual([x["scenario"] for x in t["triage"]], ["b"])
+        md = L.render_md(t)
+        self.assertIn("noticed with the wrong fix 1", md)
+        self.assertIn("unseen 1", md)
 
     def test_blind_masked_and_died_are_apart_from_missed(self):
         def s(sid, o):

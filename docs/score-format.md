@@ -26,7 +26,11 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
   `pikvm`, a `media` target a `media_server` with a `media_drive`), and the **Docker collector
   switched on wherever Docker runs on the target** (it is off by default). A real device reaches
   Docker through a read-only events proxy; here the Tentacle runs as root and reads the socket
-  directly, which is the one difference. Everything else is the default. The binary is built with `cargo build --release --locked -p tentacle`
+  directly, which is the one difference. Everything else is the default.
+  **The device roles are given by the harness, not found by the Tentacle**: a real device has its
+  roles in its own config, set at install. A role-gated playbook (`kvmd_down` needs `pikvm`,
+  `usb_drive_dropped` needs `media_drive`) can therefore only be tested here because the harness
+  says so; a wrong role in a scenario is a wrong test, not a Kora fault. The binary is built with `cargo build --release --locked -p tentacle`
   from the flynnos commit under test (`flynnos.sha`), once per architecture.
 - A scenario expects a **real playbook name**, `none` (no plan may follow) or `gap` (Kora has
   no playbook for this fault: `wanted_playbook` says what it would need). A name that does not
@@ -100,17 +104,25 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
 |---|---|
 | `caught` | a plan of the expected playbook inside the window. `plan_exact` is true, false, or null when the scenario names no plan; `plan_got` holds the first plan's steps when it differs. `plan_ready` is kora-core's `ready()` (nothing blocked, every confirm check passed) for at least one such plan |
 | `wrong_playbook` | plans in the window, none of the expected playbook (`extra_playbooks` names them) |
-| `missed` | no plan in the window (`new_template` does not count) |
+| `missed` | no plan in the window (`new_template` does not count), and the Tentacle saw at least one expected line (or the scenario has no line to look for) |
 | `quiet` / `false_alarm` | for `none` scenarios: no plan at all / at least one (`false_alarm_playbooks`) |
 | `gap_noticed` / `gap_silent` | for `gap` scenarios: she planned something in the window (`noticed_playbooks`) / nothing. Never counted as caught or missed |
+| `noticed_wrong_fix` | no plan of the expected playbook, but a plan about the right thing (a playbook the scenario lists in `related_playbooks`, with `related_target` in its arguments) from another playbook. Reported on its own, **never counted as caught** |
+| `unseen` | no plan, and not one of the scenario's expected log lines is in the Tentacle's events. Shown next to `missed`, because "never got the line" and "got it and did nothing" are different bugs |
+| `not_testable` | the scenario says (`untestable`) the real Tentacle cannot watch it live; `reason` is the scenario's own |
 | `blind` | no collector the Tentacle started reads the source the fault writes to (`sources.no_collector`); not Kora's miss |
 | `masked` | the expected playbook was already planned during the warm-up and nothing came in the window, so its cooldown may have hidden the fault |
-| `tentacle_died` | the Tentacle was not running at the end (`tentacle.alive_at_stop` is false) and the run would have been a miss or "quiet"; a plan it made before dying still counts |
+| `tentacle_died` | the Tentacle was not running at the end (`alive_at_stop` false) or had to be killed because it did not stop when asked (`exited_cleanly` false) and the run would have been a miss or "quiet"; a plan it made before dying still counts |
 | `no_score` | (table only) the scenario was planned but no `score.json` came back |
 | `not_run` | the Tentacle did not run here; `reason` says why (haos target, binary cannot run on the target, build failed...) |
 | `tentacle_failed` | it started and then wrote nothing and died (`extra/tentacle.err` in the bundle) |
 | `invalid_run` | the scenario's own inject/setup/collect failed, so nothing can be said |
 | `bad_name` | the expected playbook does not exist at the commit under test |
+
+**Runner noise.** The GitHub runner has units that fail by themselves (its cloud disk: `systemd-fsck@...cloud-resource...` and its `.device` job). A plan whose trigger is one of the units in `forge/runner_noise.json`
+(exact names only) is counted in `runner_noise_plans`, left out of `plans` scoring, `extra_plans`, `gap_noticed` and false alarms, and its total is in the table headline.
+
+**Triage.** A scenario may carry `triage = { side, note }` (`playbook`, `scenario` or `tentacle`): who is wrong when it misses. It is copied into `score.json` and listed in the table under "which side is wrong".
 
 Other fields: `false_alarms` is, for `none` scenarios, the number of plans from the injection on
 (0 for the rest); `startup_plans` is the number before the injection; `plan_record_only` is true

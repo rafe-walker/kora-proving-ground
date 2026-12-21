@@ -9,14 +9,15 @@ baseline_seconds = 10
 [expected]
 playbook = "alpine_repo_unreachable"
 plan = ["record:alpine_repo_unreachable"]
-
-[[expected.detection]]
-source = "file"
-template_hint = "http://192.0.2.40/alpine/v3.25/main"
+triage = { side = "playbook", note = "alpine_repo_unreachable reads source app (a plain apk log line); no Tentacle collector produces that source from a journal line. Kora bug, FT-1383" }
 
 [[expected.detection]]
 source = "journal"
-template_hint = "192.0.2.40"
+template_hint = "pg-apk: WARNING: updating and opening"
+
+[[expected.detection]]
+source = "journal"
+template_hint = "Operation timed out"
 
 [inject]
 steps = [

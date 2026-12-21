@@ -1,19 +1,18 @@
-# Kept short on purpose: the runner itself needs DNS between steps.
+# DNS really is dropped (iptables) and stays dropped for 140 s, longer than the Tentacle's 120 s network
+# probe interval, so the probe sees it fail. The runner needs DNS between steps: the repair puts it back
+# first. No log line is written by hand any more; the lines are whatever the resolver itself writes.
 id = "dns-blackholed"
 title = "DNS queries are silently dropped"
 target = "runner"
 category = "network"
-time_limit_s = 180
-hold_seconds = 0
+time_limit_s = 300
+hold_seconds = 140
 baseline_seconds = 10
 
 [expected]
 playbook = "dns_failing"
 plan = ["restart_unit:systemd-resolved.service", "verify:dns_fails:no"]
-
-[[expected.detection]]
-source = "journal"
-template_hint = "pg-dns-probe: lookup of probe.example.net failed"
+triage = { side = "tentacle", note = "DNS is really blackholed for 140 s; dns_failing reads the network collector, which probes every 120 s. If this still misses, the probe or its wording is the bug" }
 
 [[expected.detection]]
 source = "journal"
@@ -25,7 +24,8 @@ steps = [
 iptables -I OUTPUT 1 ! -o lo -p udp --dport 53 -j DROP
 iptables -I OUTPUT 1 ! -o lo -p tcp --dport 53 -j DROP
 resolvectl flush-caches || true
-/opt/pg/harness/payloads/dns-probe.sh 8
+# A lookup so the resolver itself writes its own lines (nothing is written by hand).
+getent hosts probe.example.net >/dev/null 2>&1 || true
   ''',
 ]
 

@@ -1,5 +1,6 @@
-# Counterpart of unit-crash-loop: here the start limit is on, so after 3 starts in 10 s systemd stops
-# and logs "Start request repeated too quickly." That is the line restart_loop matches.
+# Counterpart of unit-crash-loop: here the start limit is on, so after 8 starts in 30 s systemd stops
+# and logs "Start request repeated too quickly." That is the line restart_loop matches. Its confirm check wants
+# more than 5 restarts, so the burst is 8 (systemd stops after 8 starts in 30 s; with RestartSec=1 that is 7 restarts).
 id = "unit-start-limit-hit"
 title = "A systemd unit crashes until systemd gives up (start limit hit)"
 target = "runner"
@@ -30,8 +31,8 @@ steps = [
 cat > /etc/systemd/system/pg-crashloop.service <<'EOF'
 [Unit]
 Description=Proving Ground crash loop
-StartLimitIntervalSec=10s
-StartLimitBurst=3
+StartLimitIntervalSec=30s
+StartLimitBurst=8
 [Service]
 ExecStart=/bin/sh -c 'echo "pg-crashloop: fatal: cannot open /etc/pg/app.conf" >&2; exit 3'
 Restart=always

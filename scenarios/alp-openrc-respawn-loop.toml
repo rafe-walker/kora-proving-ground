@@ -9,6 +9,7 @@ baseline_seconds = 10
 [expected]
 playbook = "openrc_respawn_loop"
 plan = ["record:openrc_respawn_loop"]
+triage = { side = "playbook", note = "openrc_respawn_loop wants source app; the Tentacle reads the line as journal (hints 2 of 2 seen). Kora bug, FT-1383" }
 
 [[expected.detection]]
 source = "file"

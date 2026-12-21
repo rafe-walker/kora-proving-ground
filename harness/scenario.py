@@ -229,6 +229,13 @@ def bundle(sid, outdir):
         "expected_playbook": expected.get("playbook", ""),
         "expected_playbook_wanted": expected.get("wanted_playbook"),
         "expected_plan": expected.get("plan"),
+        # Optional, for the scorer: playbooks that are about the same thing but a different fix
+        # ("noticed, wrong fix"), a word every such plan must contain, who is at fault when she
+        # misses (triage), and why the Tentacle cannot be tested here (untestable).
+        "expected_related": expected.get("related_playbooks"),
+        "expected_related_target": expected.get("related_target"),
+        "expected_triage": expected.get("triage"),
+        "expected_untestable": expected.get("untestable"),
         "runner_image": {
             "os": env.get("ImageOS", ""),
             "version": env.get("ImageVersion", ""),

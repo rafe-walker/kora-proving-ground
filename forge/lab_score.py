@@ -39,14 +39,24 @@ SOURCES_WITH_LINES = {"journal", "kernel", "docker", "file"}
 # Outcomes. A real expected playbook gives caught, wrong_playbook or missed. `none` gives
 # quiet or false_alarm. `gap` (Kora has no playbook for the fault) gives gap_noticed or
 # gap_silent and is never counted as caught or missed. The rest are not scored.
-OUTCOMES = ("caught", "wrong_playbook", "missed", "quiet", "false_alarm",
-            "gap_noticed", "gap_silent", "blind", "masked", "tentacle_died", "no_score",
+OUTCOMES = ("caught", "noticed_wrong_fix", "wrong_playbook", "missed", "unseen", "quiet", "false_alarm",
+            "gap_noticed", "gap_silent", "blind", "masked", "tentacle_died", "no_score", "not_testable",
             "not_run", "tentacle_failed", "invalid_run", "bad_name")
 SCORED = ("caught", "wrong_playbook", "missed", "quiet", "false_alarm")
 # Outcomes that say nothing about Kora: the Tentacle could not see the fault (blind), it was not there
 # (not_run, tentacle_failed, tentacle_died), the run broke (invalid_run), or the expected playbook had
 # already been used up by a start-up plan (masked). Each has its own line in the table.
-NOT_SCORED = ("blind", "masked", "tentacle_died", "no_score", "not_run", "tentacle_failed", "invalid_run", "bad_name")
+NOT_SCORED = ("blind", "masked", "tentacle_died", "no_score", "not_testable", "not_run", "tentacle_failed", "invalid_run", "bad_name")
+NOISE_FILE = Path(__file__).with_name("runner_noise.json")
+
+
+def load_noise(path=None):
+    """The runner's own failing units, by exact name (forge/runner_noise.json). A plan whose trigger is one of
+    them is about the runner, not about the fault, and is counted apart."""
+    doc = read_json(path or NOISE_FILE, {}) or {}
+    return set(doc.get("units", []))
+
+
 # What the Tentacle's start line calls the collector that reads each source of log line.
 # `file` (a plain log file) has no collector at all; `app` is read by the opt-in apps collector.
 COLLECTOR_FOR = {"journal": "journal", "kernel": "kmsg", "systemd": "systemd", "docker": "docker",
@@ -274,7 +284,8 @@ def record_only(actions):
     return bool(actions) and all(a.split(":")[0] == "record" for a in actions)
 
 
-def score_bundle(bundle, playbooks=None, flynnos_sha="", flynnos_source="", reason_env=""):
+def score_bundle(bundle, playbooks=None, flynnos_sha="", flynnos_source="", reason_env="", noise=None):
+    noise = load_noise() if noise is None else noise
     bundle = Path(bundle)
     truth = read_json(bundle / "truth.json")
     if not isinstance(truth, dict):
@@ -316,10 +327,15 @@ def score_bundle(bundle, playbooks=None, flynnos_sha="", flynnos_source="", reas
     events, plans, beats, bad = loaded
     hi = rep + GRACE_MS
     in_window = lambda at: inj <= at <= hi  # noqa: E731
-    listed, real_plans = [], []
+    listed, real_plans, noise_plans = [], [], 0
     for w in plans:
         pb = str(w.get("playbook", ""))
         trig = (w.get("trigger") or {}).get("time_ms", w.get("at_ms", 0))
+        if str((w.get("trigger") or {}).get("unit", "")) in noise:
+            # About the runner's own failing unit, not about the fault: counted apart, never scored.
+            noise_plans += 1
+            listed.append(OrderedDict(playbook=pb, rel_s=round((trig - inj) / 1000, 1), runner_noise=True))
+            continue
         acts = [step_text(s) for s in (w.get("actions") or []) if isinstance(s, dict)]
         rec = OrderedDict(playbook=pb, rel_s=round((trig - inj) / 1000, 1), mode=str(w.get("mode", "")),
                           ready=plan_ready(w), actions=acts, blocked=list(w.get("blocked") or []))
@@ -360,11 +376,20 @@ def score_bundle(bundle, playbooks=None, flynnos_sha="", flynnos_source="", reas
                                unseen=[h[:80] for h, s in hints if not s])
     doc["plans"] = listed[:MAX_PLANS]
     doc["novel_in_window"] = novel
+    doc["runner_noise_plans"] = noise_plans
     doc["startup_plans"] = len(startup)
     doc["startup_playbooks"] = dict(Counter(p[0] for p in startup))
     doc["plans_after_window"] = len(after)
     doc["careful"] = run_status != "ok"
-    died = status.get("alive_at_stop") is False
+    # Not running at the end, or it had to be killed because it did not stop when asked.
+    died = status.get("alive_at_stop") is False or status.get("exited_cleanly") is False
+    related = truth.get("expected_related") or []
+    rtarget = truth.get("expected_related_target") or ""
+    triage = truth.get("expected_triage")
+    if isinstance(triage, dict):
+        doc["triage"] = OrderedDict(side=str(triage.get("side", "")), note=str(triage.get("note", "")))
+    if truth.get("expected_untestable"):
+        return done("not_testable", str(truth["expected_untestable"])[:300])
 
     names_in = [p[0] for p in inside]
     if exp == "none":
@@ -408,7 +433,17 @@ def score_bundle(bundle, playbooks=None, flynnos_sha="", flynnos_source="", reas
         return done("tentacle_died", "the Tentacle was not running at the end of the run")
     if not inside and any(p[0] == exp for p in startup):
         return done("masked", f"{exp} was already planned during the warm-up, so its cooldown may have hidden the fault")
-    return done("wrong_playbook" if inside else "missed")
+    near = [p for p in inside if p[0] in related and (not rtarget or any(rtarget in a for a in p[2]))]
+    if near:
+        doc["noticed_playbooks"] = dict(Counter(p[0] for p in near))
+        return done("noticed_wrong_fix", "a plan about the right thing, from " + ", ".join(sorted({p[0] for p in near})) +
+                    " and not " + exp)
+    if inside:
+        return done("wrong_playbook")
+    # Missed only when the Tentacle saw the line. Not one expected line in its events is a different finding.
+    if hints and not any(seen for _, seen in hints):
+        return done("unseen", f"none of the {len(hints)} expected log lines is in the Tentacle's events")
+    return done("missed")
 
 
 def cmd_one(a):
@@ -430,13 +465,16 @@ def aggregate(scores, meta, planned=None):
     """Join score.json documents into the forge-score document. `planned` is the list of scenario ids
     the run was supposed to score: one with no score.json is reported as no_score, never dropped."""
     rows = OrderedDict()
-    gaps, apart = [], OrderedDict()
-    startup = 0
+    gaps, apart, triage = [], OrderedDict(), []
+    startup = noise = 0
     scored_ids = {s.get("scenario_id", "") for s in scores}
     for s in scores:
         o = s.get("outcome", "")
         exp = (s.get("expected") or {}).get("playbook", "")
         startup += int(s.get("startup_plans", 0) or 0)
+        noise += int(s.get("runner_noise_plans", 0) or 0)
+        if o in ("missed", "unseen", "noticed_wrong_fix") and s.get("triage"):
+            triage.append(OrderedDict(scenario=s.get("scenario_id", ""), outcome=o, expected=exp, **s["triage"]))
         if o in NOT_SCORED:
             apart.setdefault(o, OrderedDict()).setdefault(s.get("reason", "")[:200], []).append(s.get("scenario_id", ""))
             if exp not in ("none", "gap", ""):
@@ -470,13 +508,14 @@ def aggregate(scores, meta, planned=None):
         r["median_time_to_detect_s"] = ttd[len(ttd) // 2] if ttd else None
         by.append(r)
     real = [r for r in by if r["playbook"] not in ("none", "gap")]
-    tot = {k: sum(r[k] for r in real) for k in ("runs", "caught", "wrong_playbook", "missed", "plan_checked", "plan_exact",
+    tot = {k: sum(r[k] for r in real) for k in ("runs", "caught", "noticed_wrong_fix", "wrong_playbook", "missed", "unseen", "plan_checked", "plan_exact",
                                                 "record_only", "ready", "extra_plans")}
     none = next((r for r in by if r["playbook"] == "none"), None)
     tot["quiet_runs"] = none["quiet"] if none else 0
     tot["false_alarm_runs"] = none["false_alarm"] if none else 0
     tot["false_alarm_plans"] = none["false_alarm_plans"] if none else 0
     tot["startup_plans"] = startup
+    tot["runner_noise_plans"] = noise
     tot["gap_scenarios"] = len(gaps)
     tot["gap_noticed"] = sum(1 for g in gaps if g["outcome"] == "gap_noticed")
     for o in NOT_SCORED:
@@ -486,7 +525,7 @@ def aggregate(scores, meta, planned=None):
     return OrderedDict(schema=SCHEMA, format="kora-proving-ground-score-table", generated_utc=meta.get("generated_utc", ""),
                        flynnos=OrderedDict(repo=meta.get("flynnos_repo", ""), sha=meta.get("flynnos_sha", ""), source=meta.get("flynnos_source", "")),
                        run=OrderedDict(id=meta.get("run_id", ""), url=meta.get("run_url", ""), event=meta.get("event", "")),
-                       totals=tot, by_playbook=by, gaps=gaps, unplanned=unplanned,
+                       totals=tot, by_playbook=by, gaps=gaps, unplanned=unplanned, triage=triage,
                        not_scored=[OrderedDict(outcome=o, reason=k, scenarios=sorted(v)) for o, d in apart.items() for k, v in d.items()],
                        scenarios=[OrderedDict((k, s.get(k)) for k in ("scenario_id", "category", "target", "outcome", "reason",
                                                                        "plan_exact", "plan_ready", "time_to_detect_s", "false_alarms",
@@ -496,7 +535,7 @@ def aggregate(scores, meta, planned=None):
 
 
 def _row(name):
-    return OrderedDict(playbook=name, runs=0, caught=0, wrong_playbook=0, missed=0, quiet=0, false_alarm=0,
+    return OrderedDict(playbook=name, runs=0, caught=0, noticed_wrong_fix=0, wrong_playbook=0, missed=0, unseen=0, quiet=0, false_alarm=0,
                        plan_checked=0, plan_exact=0, record_only=0, ready=0, false_alarm_plans=0, extra_plans=0,
                        startup_plans=0, not_scored=0, ttd=[])
 
@@ -510,25 +549,26 @@ def render_md(t):
            "A plan counts when its trigger falls between the injection and 120 s after the repair; plans before the injection "
            "are start-up plans and have their own column.",
            ""]
-    out.append(f"**Scored on a real playbook: {tot['runs']} runs.** caught {tot['caught']}, wrong playbook {tot['wrong_playbook']}, "
-               f"missed {tot['missed']}; exact plan {tot['plan_exact']} of {tot['plan_checked']} checked "
-               f"({tot['record_only']} of those exact plans only record); ready to act {tot['ready']} of {tot['caught']} caught. "
-               f"Expected to stay quiet: {tot['quiet_runs']} quiet, {tot['false_alarm_runs']} false alarms ({tot['false_alarm_plans']} plans). "
-               f"Gaps (Kora has no playbook): {tot['gap_scenarios']}, of which she planned something for {tot['gap_noticed']}. "
-               f"Start-up plans (before the injection, not counted above): {tot['startup_plans']}. "
-               f"Not scored: {tot['not_scored']} "
-               f"(blind {tot['blind']}, masked {tot['masked']}, Tentacle died {tot['tentacle_died']}, "
-               f"no score {tot['no_score']}, not run {tot['not_run']}, other {tot['tentacle_failed'] + tot['invalid_run'] + tot['bad_name']}).")
+    out.append(f"**Scored on a real playbook: {tot['runs']} runs.**")
     out += ["",
-            "| expected playbook | runs | caught | wrong playbook | missed | exact plan | record-only | ready | extra plans | start-up plans | median s to plan |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+            f"- **caught {tot['caught']}** (of which record only {tot['record_only']}, of which ready to act {tot['ready']}); exact plan {tot['plan_exact']} of {tot['plan_checked']} checked",
+            f"- **noticed with the wrong fix {tot['noticed_wrong_fix']}** (a plan about the right thing from another playbook; never counted as caught)",
+            f"- **missed {tot['missed']}** (the Tentacle saw the line or state, Kora did not plan) and **unseen {tot['unseen']}** (not one expected line reached the Tentacle's events)",
+            f"- wrong playbook {tot['wrong_playbook']}; blind {tot['blind']} (no collector reads it); not testable {tot['not_testable']}; masked {tot['masked']}; Tentacle died {tot['tentacle_died']}; no score {tot['no_score']}; not run {tot['not_run']}; other {tot['tentacle_failed'] + tot['invalid_run'] + tot['bad_name']}",
+            f"- expected quiet: {tot['quiet_runs']} quiet, {tot['false_alarm_runs']} false alarms ({tot['false_alarm_plans']} plans)",
+            f"- start-up plans (before the injection, not counted above): {tot['startup_plans']}",
+            f"- gaps (Kora has no playbook): {tot['gap_scenarios']}, she planned something about the fault for {tot['gap_noticed']}",
+            f"- runner noise plans (the runner's own failing units, listed by exact name in `forge/runner_noise.json`, left out of everything above): {tot['runner_noise_plans']}"]
+    out += ["",
+            "| expected playbook | runs | caught | noticed, wrong fix | wrong playbook | missed | unseen | exact plan | record-only | ready | extra plans | start-up plans | median s to plan |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for r in t["by_playbook"]:
         if r["playbook"] == "none":
-            out.append(f"| none (must stay quiet) | {r['runs']} | quiet {r['quiet']} | | false alarm {r['false_alarm']} ({r['false_alarm_plans']} plans) | | | | | {r['startup_plans']} | |")
+            out.append(f"| none (must stay quiet) | {r['runs']} | quiet {r['quiet']} | | | false alarm {r['false_alarm']} ({r['false_alarm_plans']} plans) | | | | | | {r['startup_plans']} | |")
             continue
         plan = f"{r['plan_exact']}/{r['plan_checked']}" if r["plan_checked"] else ""
         med = "" if r["median_time_to_detect_s"] is None else r["median_time_to_detect_s"]
-        out.append(f"| `{r['playbook']}` | {r['runs']} | {r['caught']} | {r['wrong_playbook']} | {r['missed']} | {plan} | {r['record_only']} | "
+        out.append(f"| `{r['playbook']}` | {r['runs']} | {r['caught']} | {r['noticed_wrong_fix']} | {r['wrong_playbook']} | {r['missed']} | {r['unseen']} | {plan} | {r['record_only']} | "
                    f"{r['ready']} | {r['extra_plans']} | {r['startup_plans']} | {med} |")
     if t["gaps"]:
         out += ["", "**Gaps: scenarios whose fault Kora has no playbook for** (not counted as caught or missed)", "",
@@ -536,6 +576,10 @@ def render_md(t):
         for g in t["gaps"]:
             said = ", ".join(f"{k} x{v}" for k, v in g["noticed"].items()) or "nothing"
             out.append(f"| {g['scenario']} | `{g['wanted_playbook']}` | {said} |")
+    if t.get("triage"):
+        out += ["", "**Misses and wrong fixes: which side is wrong**", "", "| scenario | outcome | side | why |", "|---|---|---|---|"]
+        for x in t["triage"]:
+            out.append(f"| {x['scenario']} | {x['outcome']} | {x['side']} | {x['note']} |")
     if t["not_scored"]:
         out += ["", "**Not scored, and why**", ""]
         for n in t["not_scored"]:

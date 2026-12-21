@@ -9,6 +9,7 @@ baseline_seconds = 10
 [expected]
 playbook = "reboot_needed"
 plan = ["reboot_if_needed", "verify:heartbeat_ok"]
+triage = { side = "playbook", note = "Fedora writes 'Reboot is required' to the journal; reboot_needed only matches the Debian wording 'System restart required' from the packages source (and the packages collector polls every 6 h). Kora bug" }
 
 [[expected.detection]]
 source = "journal"

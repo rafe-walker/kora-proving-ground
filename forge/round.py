@@ -14,7 +14,10 @@ round.json. `next` then starts the following round unless the kill switch is on.
 * Concurrency: GitHub's free plan allows 20 jobs at once for the account. The
   round job itself is one. Each Forge job has a weight (its most parallel jobs);
   the dispatcher keeps the sum of the weights of running jobs at or under BUDGET
-  (16), leaving 3 for the short plan, merge and publish jobs. See README.md.
+  (18). A running job counts as its weight or, when fewer of its jobs are really
+  queued or running (its shards finished, only a short tail is left), as that
+  many, so the slots a job is no longer using start the next job (FT-1290).
+  See README.md.
 * Random jobs run every round. Fixed jobs run once per (flynnos sha, kp commit).
 * A new flynnos sha during a round stops that round from starting more jobs, so
   the next round (which starts at once) tests the new sha.
@@ -39,7 +42,7 @@ from forge import flynnos_ref as R  # noqa: E402
 from forge import ghcall  # noqa: E402
 
 VERSION = 1
-BUDGET = 16               # of the account's 20 concurrent jobs: 1 for this job, 3 headroom
+BUDGET = 18               # of the account's 20 concurrent jobs: 1 for this job, 1 spare (FT-1290)
 POLL_SECONDS = 90
 START_GRACE_SECONDS = 600  # a dispatched run that never shows up this long is "never_started"
 MAX_ROUND_MINUTES = 270   # a round never runs past this; what is left is cancelled
@@ -52,7 +55,7 @@ STALE_ATTEMPTS = 3
 # name, takes flynnos_ref, kind ("random" or "fixed"), weight (most parallel jobs), why
 # Weights are the job's own max-parallel (plus its prep job where that runs alongside).
 JOBS = [
-    ("forge-mutant-killers", True, "random", 10, "cargo-mutants shards are fixed per sha (cached), the generated tests are sampled"),
+    ("forge-mutant-killers", True, "random", 12, "cargo-mutants shards are fixed per sha (cached), the generated tests are sampled"),
     ("forge-scrub-redteam", True, "random", 4, "fresh canaries and sampled templates every run"),
     ("forge-dialect-fuzz", True, "random", 2, "sampled rewrites"),
     ("forge-explain-lab", True, "random", 2, "sampled replies (temperature 0.5 after the first)"),
@@ -120,6 +123,17 @@ class Gh:
             if val:
                 args += [flag, val]
         return json.loads(self._gh(args) or "[]")
+
+    def active_jobs(self, run_id):
+        """How many jobs of this run are queued or running right now, or None when GitHub will not say."""
+        out = ghcall.call(["gh", "api", f"repos/{self.repo}/actions/runs/{run_id}/jobs?per_page=100",
+                           "--jq", '[.jobs[] | select(.status != "completed")] | length'])
+        if out.returncode:
+            return None
+        try:
+            return int(out.stdout.strip())
+        except ValueError:
+            return None
 
     def dispatch(self, workflow, inputs):
         args = ["workflow", "run", workflow, "--repo", self.repo, "--ref", self.branch]
@@ -193,6 +207,24 @@ def dispatch_inputs(name, cfg):
     return inputs
 
 
+def current_weight(gh, st):
+    """What a running job holds now: its weight, or fewer when fewer of its jobs are really active.
+
+    A job that has run its parallel part (the cargo-mutants shards) keeps only a short tail of
+    jobs, and the budget it reserved for the shards goes to the next job. A run GitHub has not
+    started yet, or an API error, counts as the full weight (never less than 1 once it runs)."""
+    weight = st["weight"]
+    if st["state"] != "running" or not st.get("run_id") or not hasattr(gh, "active_jobs"):
+        return weight
+    try:
+        active = gh.active_jobs(st["run_id"])
+    except Exception:  # noqa: BLE001 (a failed look must never stop the round)
+        return weight
+    if active is None:
+        return weight
+    return max(1, min(weight, active))
+
+
 def run_round(gh, cfg, sleep=time.sleep, clock=time.monotonic, log=print):
     """Dispatch and wait. Returns the jobs dict of round.json."""
     to_run, jobs = plan_jobs(cfg["flynnos_sha"], cfg["kp_sha"],
@@ -239,7 +271,10 @@ def run_round(gh, cfg, sleep=time.sleep, clock=time.monotonic, log=print):
             for n in waiting:
                 state[n].update(state="skipped_stale", conclusion="skipped")
             waiting = []
-        used = sum(st["weight"] for st in state.values() if st["state"] in ("dispatched", "running"))
+        used = 0
+        for st in state.values():
+            if st["state"] in ("dispatched", "running"):
+                used += current_weight(gh, st)
         for n in list(waiting):
             w = state[n]["weight"]
             if used and used + w > BUDGET:

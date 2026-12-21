@@ -99,15 +99,37 @@ def fetch_model(mid, dest):
     return path
 
 
-def plan(models_arg):
+def parse_legs(arg):
+    """'a=3,b=2' -> {'a': 3, 'b': 2}: how many parallel legs one model's generate work is cut into."""
+    legs = {}
+    for item in (arg or "").split(","):
+        if not item.strip():
+            continue
+        mid, _, n = item.strip().partition("=")
+        if not n.isdigit() or not 1 <= int(n) <= 8:
+            raise SystemExit(f"legs must look like model=3 (1..8), got {item!r}")
+        legs[mid.strip()] = int(n)
+    return legs
+
+
+def plan(models_arg, legs_arg=None):
+    """The generate matrix. With legs_arg every row also carries part and parts (one row per leg)."""
     reg = registry()
+    legs = parse_legs(legs_arg) if legs_arg is not None else {}
+    for mid in legs:
+        model_row(mid)
     ids = [x.strip() for x in (models_arg or "").split(",") if x.strip()] or reg["default_models"]
     if len(ids) > 4:
         raise SystemExit("at most 4 models per run")
     rows = []
     for mid in ids:
         m = model_row(mid)
-        rows.append({"model": mid, "file": m["file"], "sha256": m["sha256"], "cache": bool(m.get("cache"))})
+        row = {"model": mid, "file": m["file"], "sha256": m["sha256"], "cache": bool(m.get("cache"))}
+        if legs_arg is None:
+            rows.append(row)
+            continue
+        n = legs.get(mid, 1)
+        rows += [dict(row, part=k, parts=n) for k in range(n)]
     return {"include": rows}
 
 
@@ -121,13 +143,14 @@ def main(argv=None):
     a2.add_argument("--dest", required=True)
     a3 = sub.add_parser("plan")
     a3.add_argument("--models", default="")
+    a3.add_argument("--legs", default=None, help="model=N,...: cut a model's generate work into N parallel legs")
     a = ap.parse_args(argv)
     if a.cmd == "llama":
         fetch_llama(a.dest)
     elif a.cmd == "model":
         fetch_model(a.id, a.dest)
     else:
-        print(json.dumps(plan(a.models), separators=(",", ":")))
+        print(json.dumps(plan(a.models, a.legs), separators=(",", ":")))
 
 
 if __name__ == "__main__":

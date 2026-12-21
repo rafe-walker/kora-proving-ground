@@ -41,7 +41,7 @@ on:
         required: false
         default: "4"
       shards:
-        description: "How many parallel cargo-mutants shards (1..16; empty: 16, about 15 minutes each; a finished shard is cached per flynnos sha)"
+        description: "How many parallel cargo-mutants shards (1..32; empty: 24, about 12 minutes each; a finished shard is cached per content of the crates under test)"
         required: false
         default: ""
       shard:
@@ -129,36 +129,38 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # The account gets 20 jobs at once. forge-round counts this job as 10 of the 16
-      # it lets run together (forge/round.py), so 16 shards run in two short waves.
-      max-parallel: 10
+      # The account gets 20 jobs at once. forge-round counts this job as 12 of the 18
+      # it lets run together (forge/round.py), so 24 shards run in two even waves (FT-1290).
+      max-parallel: 12
       matrix: ${{ fromJSON(needs.plan.outputs.shard_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # cargo-mutants is deterministic: the same flynnos sha, files, packages, tool and
-      # toolchain give the same survivors. A finished shard is kept per sha, so the next
-      # round on that sha skips this whole job's work. A partial shard is never saved.
-      - name: Work out the shard cache key
-        id: shardkey
-        env:
-          PARTS: ${{ needs.plan.outputs.flynnos_commit }}|${{ needs.plan.outputs.files }}|${{ needs.plan.outputs.packages }}|${{ needs.plan.outputs.cargo_mutants }}|${{ needs.plan.outputs.rust }}|${{ needs.plan.outputs.cap_minutes }}
-        run: echo "key=$(printf '%s' "$PARTS" | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
-      - name: Restore this shard's finished result for this flynnos sha
-        id: shardcache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: shard-out
-          key: forge-mutants-shard-${{ steps.shardkey.outputs.key }}-${{ matrix.k }}of${{ matrix.n }}
       - name: Check out flynnos at the pinned commit
-        if: steps.shardcache.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ needs.plan.outputs.flynnos_repo }}
           ref: ${{ needs.plan.outputs.flynnos_commit }}
           path: flynnos-src
           persist-credentials: false
+      # cargo-mutants is deterministic: the same crates under test (and the workspace crates they
+      # build on), lockfile, tool and toolchain give the same survivors. The key follows that
+      # content (forge/mutants/treekey.py), not the flynnos sha, because main moves many times a
+      # day in crates this job never reads. A finished shard is kept under it, so the next round
+      # on the same code skips this whole job's work. A partial shard is never saved.
+      - name: Work out the shard cache key
+        id: shardkey
+        env:
+          FILES: ${{ needs.plan.outputs.files }}
+          PARTS: ${{ needs.plan.outputs.files }}|${{ needs.plan.outputs.packages }}|${{ needs.plan.outputs.cargo_mutants }}|${{ needs.plan.outputs.rust }}|${{ needs.plan.outputs.cap_minutes }}|${{ matrix.n }}
+        run: echo "key=$(python3 -m forge.mutants.treekey --src flynnos-src --files "$FILES" --extra "$PARTS")" >> "$GITHUB_OUTPUT"
+      - name: Restore this shard's finished result for this code
+        id: shardcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: shard-out
+          key: forge-mutants-shard-${{ steps.shardkey.outputs.key }}-${{ matrix.k }}of${{ matrix.n }}
       - name: Install the toolchain
         if: steps.shardcache.outputs.cache-hit != 'true'
         env:
@@ -167,12 +169,12 @@ jobs:
           set -euo pipefail
           rustup toolchain install "$RUST" --profile minimal --no-self-update
           echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
-      # Keyed on the flynnos sha under test: every shard of every run of that sha shares it.
+      # Keyed on the code under test: every shard of every run on that code shares it.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.shardcache.outputs.cache-hit != 'true'
         with:
           workspaces: flynnos-src
-          shared-key: forge-mutants-${{ needs.plan.outputs.flynnos_commit }}
+          shared-key: forge-mutants-${{ steps.shardkey.outputs.key }}
           cache-on-failure: true
       - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         if: steps.shardcache.outputs.cache-hit != 'true'
@@ -280,7 +282,7 @@ jobs:
           cat shard-out/shard.json
           echo "fail=$fail" >> "$GITHUB_OUTPUT"
           echo "partial=$partial" >> "$GITHUB_OUTPUT"
-      - name: Keep the finished shard for this flynnos sha
+      - name: Keep the finished shard for this code
         if: steps.record.outputs.fail == 'false' && steps.record.outputs.partial == 'false'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -367,7 +369,7 @@ jobs:
           retention-days: 3
 
   generate:
-    name: generate (${{ matrix.model }})
+    name: generate (${{ matrix.model }} ${{ matrix.part }}/${{ matrix.parts }})
     needs: [plan, merge]
     # A failed shard upstream must not skip this: the merge already counted it.
     if: ${{ !cancelled() && needs.merge.result == 'success' }}
@@ -378,8 +380,8 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Forge takes at most 6 jobs at once: job A uses 4, this job 2.
-      max-parallel: 2
+      # Each model is cut into 4 legs that each write the replies for every 4th task.
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -413,16 +415,18 @@ jobs:
         env:
           MODEL: ${{ matrix.model }}
           FILE: ${{ matrix.file }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
           SAMPLES: ${{ needs.plan.outputs.samples }}
         run: |
           set -euo pipefail
           python3 -m forge.mutants.generate --model "$MODEL" --server llama-bin/llama-server \
             --gguf "models/$FILE" --tasks mut-in/tasks.jsonl --smoke smoke-src --samples "$SAMPLES" \
-            --out gen-out --deadline-minutes 100
+            --part "$PART" --parts "$PARTS" --out gen-out --deadline-minutes 100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: forge-mut-gen-${{ matrix.model }}
+          name: forge-mut-gen-${{ matrix.model }}-${{ matrix.part }}
           path: gen-out/
           if-no-files-found: warn
           retention-days: 3

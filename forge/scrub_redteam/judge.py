@@ -495,8 +495,15 @@ def main(argv=None):
     gen_meta = {}
     for p in a.gen_meta:
         g = json.loads(Path(p).read_text(encoding="utf-8"))
-        gen_meta[g["model"]] = {k: g.get(k) for k in ("model", "sha256", "revision", "repo", "file", "llama_build",
-                                                     "arch", "templates", "benign", "requests", "wall_s")}
+        row = {k: g.get(k) for k in ("model", "sha256", "revision", "repo", "file", "llama_build",
+                                     "arch", "templates", "benign", "requests", "wall_s")}
+        old = gen_meta.get(g["model"])
+        if old:  # one model cut into parallel legs: counts add up, the wall time is the slowest leg's
+            for k in ("templates", "benign", "requests"):
+                row[k] = (old.get(k) or 0) + (row.get(k) or 0)
+            row["wall_s"] = max(old.get("wall_s") or 0, row.get("wall_s") or 0)
+            row["legs"] = old.get("legs", 1) + 1
+        gen_meta[g["model"]] = row
     meta = {"run_id": a.run_id, "flynnos_commit": a.flynnos_commit,
             "generate_result": a.generate_result,
             "missing_models": missing_models(a.plan_matrix, gen_meta)}

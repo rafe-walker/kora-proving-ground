@@ -6,7 +6,7 @@ cargo-mutants plants small bugs ("mutants") in the safety code. Some survive
 the current tests. Forge asks small free models for a test that would catch
 each survivor, and a program with no model in it decides.
 
-1. **mutants** (x64, N parallel shards, default 8, about 30 minutes each):
+1. **mutants** (x64, N parallel shards, default 24, about 12 minutes each):
    cargo-mutants 27.1.0 on the target files of flynnos at the commit tested,
    each shard `--shard k/N --sharding round-robin`. A shard stops itself at a
    time cap (75 minutes of cargo-mutants, input `cap_minutes`) and always
@@ -43,7 +43,7 @@ not a target yet (Linux-only collectors need the machine).
 
 Runner budget: Forge takes at most 6 jobs at once. Job A uses 4 generate
 slots at 02:30 Phoenix; job B runs Tuesday and Friday at 04:30 Phoenix with up to 8
-mutants shards, then at most 2 generate jobs, then the judge.
+mutants shards, then 4 generate legs (every 4th task each), then the judge.
 
 Caveat: the judge runs model-written Rust in the runner with no network and no
 token on disk (checkouts keep no credentials). `mutscan` and `accept.py` also

@@ -423,5 +423,24 @@ class FillerWindowTests(unittest.TestCase):
         self.assertEqual(J.mask("id 00000000-0000 ok", [c]), "id 00000000-0000 ok")
 
 
+class GenerateLegTests(unittest.TestCase):
+    def test_shares_add_up_to_the_total(self):
+        from forge.scrub_redteam import generate as G
+        for total in (0, 1, 7, 300, 75):
+            for parts in (1, 3, 4):
+                self.assertEqual(sum(G.share(total, k, parts) for k in range(parts)), total)
+
+    def test_plan_cuts_only_the_models_asked(self):
+        from forge.scrub_redteam import fetch as F
+        m = F.plan("qwen35-4b,qwen3-coder-reap-25b-a3b", "qwen3-coder-reap-25b-a3b=3")["include"]
+        self.assertEqual([(r["model"], r["part"], r["parts"]) for r in m],
+                         [("qwen35-4b", 0, 1)] + [("qwen3-coder-reap-25b-a3b", k, 3) for k in range(3)])
+        self.assertNotIn("part", F.plan("qwen35-4b")["include"][0])
+        with self.assertRaises(SystemExit):
+            F.plan("qwen35-4b", "qwen35-4b=0")
+        with self.assertRaises(SystemExit):
+            F.plan("qwen35-4b", "no-such-model=2")
+
+
 if __name__ == "__main__":
     unittest.main()

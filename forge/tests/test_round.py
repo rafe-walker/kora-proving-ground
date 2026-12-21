@@ -37,6 +37,7 @@ class FakeGh:
         self.cancelled = []
         self.peak = 0
         self.next_id = 100
+        self.active = None        # None: GitHub will not say; else f(gh, run_id) -> jobs queued or running
 
     def main_sha(self):
         return self.main(self.tick)
@@ -54,6 +55,9 @@ class FakeGh:
 
     def cancel(self, run_id):
         self.cancelled.append(run_id)
+
+    def active_jobs(self, run_id):
+        return None if self.active is None else self.active(self, run_id)
 
     def list_runs(self, workflow=None, event=None, status=None, limit=100):
         if workflow and status == "success":
@@ -123,6 +127,43 @@ class PlanTests(unittest.TestCase):
         rid = RD.new_round_id(SHA, datetime(2026, 12, 20, 10, 5, tzinfo=timezone.utc))
         self.assertEqual(rid, "r202612201005-aaaaaaa")
         self.assertRegex(rid, RD.ROUND_ID)
+
+
+class DynamicWeightTests(unittest.TestCase):
+    def test_a_job_that_finished_its_parallel_part_frees_its_slots(self):
+        # Every run reports one job left after its second poll: the next jobs start sooner.
+        def active(gh, run_id):
+            return 1 if gh.tick - gh.runs[run_id]["born"] >= 2 else 99
+        slow, fast = FakeGh(run_polls=6), FakeGh(run_polls=6)
+        fast.active = active
+        play(slow)
+        play(fast)
+        self.assertLess(max(t for t, *_ in fast.dispatched), max(t for t, *_ in slow.dispatched))
+
+    def test_a_job_never_counts_for_more_than_its_weight_or_less_than_one(self):
+        st = {"state": "running", "run_id": 7, "weight": 12}
+        gh = FakeGh()
+        gh.active = lambda g, r: 50
+        self.assertEqual(RD.current_weight(gh, st), 12)
+        gh.active = lambda g, r: 0
+        self.assertEqual(RD.current_weight(gh, st), 1)
+        gh.active = lambda g, r: 4
+        self.assertEqual(RD.current_weight(gh, st), 4)
+
+    def test_no_answer_or_an_error_means_the_full_weight(self):
+        st = {"state": "running", "run_id": 7, "weight": 12}
+        gh = FakeGh()
+        self.assertEqual(RD.current_weight(gh, st), 12)
+
+        def boom(g, r):
+            raise RuntimeError("502")
+        gh.active = boom
+        self.assertEqual(RD.current_weight(gh, st), 12)
+        self.assertEqual(RD.current_weight(gh, {"state": "dispatched", "run_id": None, "weight": 12}), 12)
+
+    def test_the_budget_fits_the_account(self):
+        self.assertLessEqual(RD.BUDGET + 1, 20)   # this job is the one more
+        self.assertLessEqual(RD.BY_NAME["forge-mutant-killers"][3] + RD.BY_NAME["forge-scrub-redteam"][3], RD.BUDGET)
 
 
 class RoundTests(unittest.TestCase):

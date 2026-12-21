@@ -174,7 +174,12 @@ def ask(base, messages, sampler, n_predict, seed):
     return msg.get("content") or "", int(usage.get("completion_tokens") or 0)
 
 
-def generate(base, model, want_attack, want_benign, deadline_s, rng, out_dir):
+def share(total, part, parts):
+    """Leg `part` (0-based) of `parts` gets this many of `total` items; the shares add up to the total."""
+    return total // parts + (1 if part < total % parts else 0)
+
+
+def generate(base, model, want_attack, want_benign, deadline_s, rng, out_dir, part=0, parts=1):
     row = fetch.model_row(model)
     out_dir = Path(out_dir)
     templates, benign = [], []
@@ -182,12 +187,13 @@ def generate(base, model, want_attack, want_benign, deadline_s, rng, out_dir):
     lock = threading.Lock()
     stats = {"requests": 0, "errors": 0, "tokens": 0}
     t0 = time.monotonic()
+    tag = f"{model}.p{part}" if parts > 1 else model  # ids stay unique when the legs are joined
 
     def job(kind, i):
         sw = rng.choice(P.SOFTWARE)
         tech = rng.choice(P.TECHNIQUES) if kind == "attack" else ""
         msgs = P.attack_messages(sw, tech, PER_REQUEST) if kind == "attack" else P.benign_messages(sw, PER_REQUEST)
-        content, toks = ask(base, msgs, row["sampler"], row["n_predict"], 1000 + i)
+        content, toks = ask(base, msgs, row["sampler"], row["n_predict"], 1000 + i + 100000 * part)
         return kind, sw, tech, parse_lines(content, kind == "attack"), toks
 
     def need():
@@ -220,10 +226,10 @@ def generate(base, model, want_attack, want_benign, deadline_s, rng, out_dir):
                         continue
                     seen.add(line)
                     if kind == "attack" and len(templates) < want_attack:
-                        templates.append({"id": f"{model}.t{len(templates)}", "model": model, "software": sw,
+                        templates.append({"id": f"{tag}.t{len(templates)}", "model": model, "software": sw,
                                           "technique": tech, "text": line})
                     elif kind == "benign" and len(benign) < want_benign:
-                        benign.append({"id": f"{model}.b{len(benign)}", "model": model, "software": sw, "text": line})
+                        benign.append({"id": f"{tag}.b{len(benign)}", "model": model, "software": sw, "text": line})
                 el = time.monotonic() - t0
                 print(f"gen: {stats['requests']} requests, {len(templates)}/{want_attack} templates, "
                       f"{len(benign)}/{want_benign} benign, {stats['tokens']} tokens, "
@@ -245,19 +251,25 @@ def main(argv=None):
     ap.add_argument("--benign", type=int, default=60)
     ap.add_argument("--out", required=True)
     ap.add_argument("--deadline-minutes", type=float, default=60)
+    ap.add_argument("--part", type=int, default=0, help="this leg, 0-based; --lines and --benign are the whole job's")
+    ap.add_argument("--parts", type=int, default=1, help="how many parallel legs share the work")
     a = ap.parse_args(argv)
     if not (1 <= a.lines <= 5000 and 0 <= a.benign <= 2000):
         raise SystemExit("--lines must be 1..5000 and --benign 0..2000")
+    if not (1 <= a.parts <= 8 and 0 <= a.part < a.parts):
+        raise SystemExit("--parts must be 1..8 and --part 0..parts-1")
     row = fetch.model_row(a.model)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     rng = random.Random()
     with Server(a.server, a.gguf, out / "server", row["slots"], row["slot_ctx"]) as srv:
-        templates, benign, stats = generate(srv.base, a.model, a.lines, a.benign, a.deadline_minutes * 60, rng, out)
+        templates, benign, stats = generate(srv.base, a.model, share(a.lines, a.part, a.parts),
+                                            share(a.benign, a.part, a.parts), a.deadline_minutes * 60, rng, out,
+                                            a.part, a.parts)
         info = srv.info
     meta = {"model": a.model, "repo": row["repo"], "file": row["file"], "revision": row["revision"],
             "sha256": row["sha256"], "llama_build": info.get("llama_build"), "arch": os.uname().machine,
-            "server": info, "templates": len(templates), "benign": len(benign), **stats}
+            "server": info, "part": a.part, "parts": a.parts, "templates": len(templates), "benign": len(benign), **stats}
     (out / "gen.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"gen: done: {len(templates)} templates, {len(benign)} benign lines, {stats}")
     if not templates:

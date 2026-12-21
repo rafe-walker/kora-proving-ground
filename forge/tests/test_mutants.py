@@ -33,6 +33,11 @@ class PlanTests(unittest.TestCase):
         self.assertIn("crates/kora-core/src/scrub.rs", r["files"])
         self.assertEqual(r["packages"], ["kora-core", "tentacle-act"])
 
+    def test_generate_matrix_is_cut_into_legs(self):
+        r = PL.check("scrub", "qwen35-4b", "6", "2", "")
+        self.assertEqual([(x["model"], x["part"], x["parts"]) for x in r["matrix"]["include"]],
+                         [("qwen35-4b", k, PL.GENERATE_LEGS) for k in range(PL.GENERATE_LEGS)])
+
     def test_unknown_target_and_bad_numbers(self):
         for args in (("scrub", "qwen35-4b", "6", "2", "", "0"), ("scrub", "qwen35-4b", "6", "2", "", "99"),
                      ("scrub", "qwen35-4b", "6", "2", "", "x"), ("nope", "qwen35-4b", "6", "2", ""), ("scrub", "qwen35-4b", "0", "2", ""),
@@ -44,7 +49,7 @@ class PlanTests(unittest.TestCase):
 
     def test_shard_matrix(self):
         r = PL.check("scrub", "qwen35-4b", "6", "2", "")
-        self.assertEqual(r["shard_matrix"], {"include": [{"k": k, "n": 16} for k in range(16)]})
+        self.assertEqual(r["shard_matrix"], {"include": [{"k": k, "n": 24} for k in range(24)]})
         r = PL.check("scrub", "qwen35-4b", "6", "2", "", "3")
         self.assertEqual(r["shard_matrix"], {"include": [{"k": 0, "n": 3}, {"k": 1, "n": 3}, {"k": 2, "n": 3}]})
 
@@ -234,3 +239,11 @@ class MergeTests(unittest.TestCase):
             self.assertEqual(M.main(["--shards", str(Path(t) / "in"), "--expected", "0,1,2", "--out", str(Path(t) / "o2"),
                                      "--github-output", str(Path(t) / "gh2")]), 0)
             self.assertIn("partial=true", (Path(t) / "gh2").read_text())
+
+
+class GenerateLegTests(unittest.TestCase):
+    def test_legs_cover_every_task_once(self):
+        recs = list(range(16))
+        legs = [recs[k::PL.GENERATE_LEGS] for k in range(PL.GENERATE_LEGS)]
+        self.assertEqual(sorted(x for leg in legs for x in leg), recs)
+        self.assertTrue(all(len(leg) == 4 for leg in legs))

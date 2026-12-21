@@ -119,8 +119,10 @@ def _lookup(args, env, cwd):
                 title = _flag(a, "--title")
                 if not title:
                     return None, False
-                r = call(["gh", "issue", "list", "--repo", repo, "--state", "all", "--search",
-                          f'in:title "{title}"', "--limit", "30", "--json", "number,title,url,createdAt"],
+                # The newest issues, not a search: the search index can lag a fresh
+                # issue by minutes, and a missed one here would be filed twice.
+                r = call(["gh", "issue", "list", "--repo", repo, "--state", "all",
+                          "--limit", "50", "--json", "number,title,url,createdAt"],
                          env=env, cwd=cwd)
                 if r.returncode:
                     return None, False
@@ -208,11 +210,14 @@ def call(args, input=None, cwd=None, env=None, timeout=DEFAULT_TIMEOUT):
             if kind in ("create", "comment", "write") and not is_pre_send(r.stderr):
                 if kind == "write":
                     return r  # might have been done; no safe way to look, so no blind retry
+                # Wait first, so a create GitHub finished just after the error is visible.
+                time.sleep(wait)
                 found, looked = _lookup(args, env, cwd)
                 if found is not None:
                     return subprocess.CompletedProcess(args, 0, found, "")
                 if not looked:
                     return r  # could not tell whether it happened: report the failure
+                continue
             time.sleep(wait)
         return r  # not reached
     finally:

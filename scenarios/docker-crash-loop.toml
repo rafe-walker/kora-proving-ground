@@ -7,8 +7,9 @@ hold_seconds = 40
 baseline_seconds = 10
 
 [expected]
-playbook = "gap"
-wanted_playbook = "container_crash_loop"
+# Gap review (FT-1379): was a gap, but docker "die" event: container_died matches source docker + "die".
+playbook = "container_died"
+plan = ["start_container:pg-crashloop", "verify:container_running:pg-crashloop"]
 
 [[expected.detection]]
 source = "docker"

@@ -95,7 +95,7 @@ t_collect() { # start|stop
   start)
     ct_exec sh -c 'touch /var/log/messages; wc -l < /var/log/messages > /var/tmp/pg-messages.lines'
     docker exec -d "$PG_CT_NAME" sh -c 'exec tail -F -n0 /var/log/messages > /proc/1/fd/1 2>/dev/null'
-    sudo env PG_TENTACLE_BIN="${PG_TENTACLE_BIN:-}" "$PG_REMOTE_HOME/harness/collector.sh" start "$PG_REMOTE_OUT"
+    sudo env PG_TENTACLE_BIN="${PG_TENTACLE_BIN:-}" PG_TENTACLE_ROLES="${PG_TENTACLE_ROLES:-}" "$PG_REMOTE_HOME/harness/collector.sh" start "$PG_REMOTE_OUT"
     ;;
   stop)
     sudo "$PG_REMOTE_HOME/harness/collector.sh" stop "$PG_REMOTE_OUT"

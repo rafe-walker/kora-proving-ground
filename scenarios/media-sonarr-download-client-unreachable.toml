@@ -8,8 +8,9 @@ hold_seconds = 20
 baseline_seconds = 15
 
 [expected]
-playbook = "gap"
-wanted_playbook = "download_client_unreachable"
+# Gap review (FT-1379): was a gap, but docker "die" event: container_died matches source docker + "die".
+playbook = "container_died"
+plan = ["start_container:pg-qbittorrent", "verify:container_running:pg-qbittorrent"]
 
 [[expected.detection]]
 source = "journal"

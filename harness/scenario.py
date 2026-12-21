@@ -62,6 +62,20 @@ def load(path):
         return tomllib.load(fh)
 
 
+def tentacle_roles(sid, data):
+    """The device roles the Tentacle is told it has (its `roles` setting), for playbooks that match on
+    device_role: `tentacle_roles = [...]` in the scenario wins; else a PiKVM scenario is a pikvm and a
+    media scenario is a media server with a media drive."""
+    given = data.get("tentacle_roles")
+    if isinstance(given, list):
+        return [str(r) for r in given]
+    if sid.startswith("pikvm-"):
+        return ["pikvm"]
+    if data.get("target") == "media":
+        return ["media_server", "media_drive"]
+    return []
+
+
 def all_scenarios():
     return {p.stem: load(p) for p in sorted(SCEN.glob("*.toml"))}
 
@@ -338,7 +352,10 @@ def main(argv):
     if cmd == "check":
         check()
     elif cmd == "get":
-        print(get_scenario(argv[2])[argv[3]])
+        if argv[3] == "tentacle_roles":
+            print(",".join(tentacle_roles(argv[2], get_scenario(argv[2]))))
+        else:
+            print(get_scenario(argv[2])[argv[3]])
     elif cmd == "steps":
         for step in steps_of(get_scenario(argv[2]), argv[3]):
             sys.stdout.write(step + "\0")

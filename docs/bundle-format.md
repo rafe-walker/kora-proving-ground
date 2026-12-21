@@ -124,13 +124,14 @@ When the environment variable `TENTACLE_BIN` is set (the `scenarios` workflow se
 Tentacle it built from the flynnos commit under test), `harness/collector.sh` also runs
 
 ```
-"$TENTACLE_BIN" --mode warn --out <bundle>/tentacle.jsonl
+"$TENTACLE_BIN" --config <bundle>/extra/tentacle.toml --mode warn --out <bundle>/tentacle.jsonl
 ```
 
 on the target (for the `vm` targets the binary is copied in first; on `container-alpine` it
 runs on the runner, which sees the container's lines through the journal). It is the
-Tentacle's own Proving Ground hook: no config file, its defaults, device id `pg`, and SIGTERM
-ends it cleanly. The raw logs are still collected, so the two can be compared.
+Tentacle's own Proving Ground hook with a device-like config (`extra/tentacle.toml`: device id
+`pg`, the scenario's roles, Docker on where Docker runs; see `docs/score-format.md`), and SIGTERM
+ends it cleanly. The harness waits 60 s after starting it before it breaks anything. The raw logs are still collected, so the two can be compared.
 
 `tentacle.jsonl` is JSON Lines, each line `{"kind": "event" | "would_have" | "heartbeat", ...}`
 (`crates/tentacle/src/out.rs`). `extra/tentacle-status.json` says what happened to the process:

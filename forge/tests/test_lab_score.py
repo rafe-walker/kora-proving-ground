@@ -91,6 +91,11 @@ class Scoring(unittest.TestCase):
         self.assertFalse(L.plan_matches(["record:a"], ["record:a", "verify:b"]))
         self.assertFalse(L.plan_matches(["restart_unit:pg-a"], ["restart_unit:memory"]))
 
+    def test_a_named_placeholder_must_be_the_same_value_everywhere(self):
+        want = ["mount:@m", "verify:mount_present:@m"]
+        self.assertTrue(L.plan_matches(want, ["mount:/mnt/a", "verify:mount_present:/mnt/a"]))
+        self.assertFalse(L.plan_matches(want, ["mount:/mnt/a", "verify:mount_present:/mnt/b"]))
+
     def test_wrong_playbook_missed_and_new_template_is_not_a_detection(self):
         s = self.score("wrong", lines=[would_have("restart_loop", T0 + 1000, [("record", ["restart_loop"])])])
         self.assertEqual(s["outcome"], "wrong_playbook")
@@ -107,18 +112,88 @@ class Scoring(unittest.TestCase):
         self.assertEqual(s["outcome"], "missed")
         self.assertEqual(s["plans_after_window"], 1)
 
-    def test_plan_before_injection_is_a_false_alarm_even_when_caught(self):
+    def test_a_plan_before_the_injection_is_a_start_up_plan_not_a_false_alarm(self):
         s = self.score("early", lines=[would_have("restart_loop", T0 - 5000, [("record", ["restart_loop"])]),
                                       would_have("oom_kill", T0 + 1000, [("record", ["oom_kill"])])])
         self.assertEqual(s["outcome"], "caught")
-        self.assertEqual(s["false_alarms"], 1)
+        self.assertEqual(s["false_alarms"], 0)
+        self.assertEqual(s["startup_plans"], 1)
+        self.assertEqual(s["startup_playbooks"], {"restart_loop": 1})
 
-    def test_none_scenarios(self):
+    def test_none_scenarios_count_only_plans_from_the_injection_on(self):
         s = self.score("quiet", expected="none", lines=[event(T0, "hello")])
         self.assertEqual(s["outcome"], "quiet")
-        s = self.score("noisy", expected="none", lines=[would_have("unit_failed", T0 - 9000, [("restart_unit", ["x"])])])
+        # A start-up plan, before anything was done to the machine, does not make a quiet run noisy.
+        s = self.score("startup", expected="none", lines=[would_have("unit_failed", T0 - 9000, [("restart_unit", ["x"])])])
+        self.assertEqual(s["outcome"], "quiet")
+        self.assertEqual(s["startup_plans"], 1)
+        self.assertEqual(s["false_alarms"], 0)
+        s = self.score("noisy", expected="none", lines=[would_have("unit_failed", T0 + 9000, [("restart_unit", ["x"])])])
         self.assertEqual(s["outcome"], "false_alarm")
         self.assertEqual(s["false_alarms"], 1)
+
+    def test_blind_when_no_collector_reads_what_the_fault_writes(self):
+        file_only = [{"source": "file", "template_hint": "disk is full"}]
+        self.assertEqual(self.score("blindfile", detections=file_only, lines=[])["outcome"], "blind")
+        s = self.score("blindgap", expected="gap", wanted="disk_full", detections=file_only, lines=[])
+        self.assertEqual(s["outcome"], "blind")
+        # The start line lists what really ran: docker was not switched on, so a docker fault is invisible.
+        b = make_bundle(self.dir, "blinddocker", detections=[{"source": "docker", "template_hint": "container die"}], lines=[])
+        (b / "extra" / "tentacle.err").write_text("tentacle: started: device pg, warn mode, collectors kmsg,journal,metrics, quiet: x\n")
+        s = L.score_bundle(b, {"names": ["oom_kill"]})
+        self.assertEqual(s["outcome"], "blind")
+        self.assertEqual(s["sources"]["no_collector"], ["docker"])
+        # The same fault with docker started is a miss.
+        b = make_bundle(self.dir, "sawdocker", detections=[{"source": "docker", "template_hint": "container die"}], lines=[])
+        (b / "extra" / "tentacle.err").write_text("tentacle: started: device pg, warn mode, collectors kmsg,journal,docker, quiet: x\n")
+        self.assertEqual(L.score_bundle(b, {"names": ["oom_kill"]})["outcome"], "missed")
+
+    def test_a_fault_the_tentacle_saw_under_another_source_is_not_blind(self):
+        ev = {"kind": "event", "event": {"time_ms": T0 + 5, "source": "journal", "message": "disk is full"}}
+        s = self.score("sawit", detections=[{"source": "file", "template_hint": "disk is full"}], lines=[ev])
+        self.assertEqual(s["outcome"], "missed")
+
+    def test_a_caught_fault_is_never_blind(self):
+        s = self.score("c", detections=[{"source": "file", "template_hint": "x"}],
+                       lines=[would_have("oom_kill", T0 + 1, [("record", ["oom_kill"])])])
+        self.assertEqual(s["outcome"], "caught")
+
+    def test_hints_are_found_with_the_unit_or_tag_in_front(self):
+        ev = {"kind": "event", "event": {"time_ms": T0 + 10, "source": "journal", "unit": "pg-oom.service",
+                                          "message": "Main process exited", "fields": {"identifier": "pg-app"}}}
+        s = self.score("hint", detections=[{"source": "journal", "template_hint": "pg-oom.service: Main process exited"},
+                                           {"source": "journal", "template_hint": "pg-app: Main process exited"},
+                                           {"source": "journal", "template_hint": "not there"}], lines=[ev])
+        self.assertEqual(s["hints"]["seen"], 2)
+        self.assertEqual(s["hints"]["unseen"], ["not there"])
+
+    def test_masked_when_the_warm_up_already_used_the_playbook(self):
+        s = self.score("masked", lines=[would_have("oom_kill", T0 - 8000, [("record", ["oom_kill"])])])
+        self.assertEqual(s["outcome"], "masked")
+
+    def test_a_tentacle_that_died_is_not_a_fair_miss_or_a_quiet_run(self):
+        self.assertEqual(self.score("died", lines=[event(T0, "x")], alive=False)["outcome"], "tentacle_died")
+        self.assertEqual(self.score("diednone", expected="none", lines=[event(T0, "x")], alive=False)["outcome"], "tentacle_died")
+        # What it did catch before it died still counts.
+        s = self.score("diedcaught", lines=[would_have("oom_kill", T0 + 1, [("record", ["oom_kill"])])], alive=False)
+        self.assertEqual(s["outcome"], "caught")
+
+    def test_the_run_error_text_is_not_copied_into_the_score(self):
+        b = make_bundle(self.dir, "err", result="inject_failed", lines=[])
+        t = json.loads((b / "truth.json").read_text())
+        t["result"]["error"] = "password=hunter2 raw output"
+        (b / "truth.json").write_text(json.dumps(t))
+        s = L.score_bundle(b, {"names": ["oom_kill"]})
+        self.assertEqual(s["outcome"], "invalid_run")
+        self.assertNotIn("hunter2", json.dumps(s))
+        self.assertNotIn("run_error", s)
+
+    def test_record_only_exact_plans_are_marked(self):
+        s = self.score("rec", plan=["record:oom_kill"], lines=[would_have("oom_kill", T0 + 1, [("record", ["oom_kill"])])])
+        self.assertTrue(s["plan_record_only"])
+        s = self.score("act", expected="unit_failed", plan=["restart_unit:x"], lines=[would_have("unit_failed", T0 + 1, [("restart_unit", ["x"])])])
+        self.assertTrue(s["plan_exact"])
+        self.assertFalse(s["plan_record_only"])
 
     def test_gap_is_neither_caught_nor_missed(self):
         s = self.score("gap1", expected="gap", wanted="disk_full", lines=[would_have("restart_loop", T0 + 1, [("record", ["restart_loop"])])])
@@ -129,7 +204,8 @@ class Scoring(unittest.TestCase):
     def test_not_run_always_says_why(self):
         s = self.score("cannot", status="cannot_run", lines=None)
         self.assertEqual(s["outcome"], "not_run")
-        self.assertIn("exec format error", s["reason"])
+        self.assertIn("could not run", s["reason"])
+        self.assertNotIn("exec format error", json.dumps(s))
         s = self.score("haos", status=None, lines=None, target="haos", collector="stub")
         self.assertEqual(s["outcome"], "not_run")
         self.assertIn("haos", s["reason"])
@@ -185,12 +261,40 @@ class Table(unittest.TestCase):
         by = {r["playbook"]: r for r in t["by_playbook"]}
         self.assertEqual(by["oom_kill"]["runs"], 3)
         self.assertEqual(by["oom_kill"]["not_scored"], 1)
-        self.assertEqual(by["oom_kill"]["false_alarm_plans"], 1)
+        self.assertEqual(by["oom_kill"]["false_alarm_plans"], 0)
+        self.assertEqual(tot["not_run"], 2)
+        self.assertEqual(tot["startup_plans"], 0)
         self.assertEqual(by["none"]["false_alarm_plans"], 3)
         md = L.render_md(t)
         self.assertIn("`oom_kill`", md)
         self.assertIn("`disk_full`", md)
         self.assertIn("haos", md)
+
+    def test_a_planned_scenario_with_no_score_is_no_score(self):
+        def s(sid):
+            return {"format": L.SCORE_FORMAT, "scenario_id": sid, "outcome": "caught", "expected": {"playbook": "oom_kill"}, "plan_exact": True}
+        t = L.aggregate([s("a")], {}, planned=["a", "b", "c"])
+        self.assertEqual(t["totals"]["no_score"], 2)
+        self.assertEqual(t["totals"]["scenarios"], 3)
+        self.assertEqual(t["totals"]["not_scored"], 2)
+        self.assertEqual(sorted(sum((n["scenarios"] for n in t["not_scored"] if n["outcome"] == "no_score"), [])), ["b", "c"])
+        self.assertIn("no_score", L.render_md(t))
+
+    def test_blind_masked_and_died_are_apart_from_missed(self):
+        def s(sid, o):
+            return {"format": L.SCORE_FORMAT, "scenario_id": sid, "outcome": o, "expected": {"playbook": "oom_kill"}, "reason": "r"}
+        t = L.aggregate([s("a", "blind"), s("b", "masked"), s("c", "tentacle_died"), s("d", "missed")], {})
+        tot = t["totals"]
+        self.assertEqual((tot["missed"], tot["blind"], tot["masked"], tot["tentacle_died"], tot["runs"]), (1, 1, 1, 1, 1))
+
+    def test_ready_and_record_only_columns(self):
+        def s(sid, **kw):
+            d = {"format": L.SCORE_FORMAT, "scenario_id": sid, "outcome": "caught", "expected": {"playbook": "oom_kill"}, "plan_exact": True}
+            d.update(kw)
+            return d
+        t = L.aggregate([s("a", plan_ready=True, plan_record_only=True), s("b", plan_ready=False, plan_record_only=False)], {})
+        self.assertEqual((t["totals"]["ready"], t["totals"]["record_only"], t["totals"]["plan_exact"]), (1, 1, 2))
+        self.assertIn("record-only", L.render_md(t))
 
 
 class Names(unittest.TestCase):

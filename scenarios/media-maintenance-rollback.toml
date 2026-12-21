@@ -10,8 +10,9 @@ hold_seconds = 45
 baseline_seconds = 15
 
 [expected]
-playbook = "gap"
-wanted_playbook = "maintenance_rollback_alert"
+# Gap review (FT-1379): was a gap, but docker "die" event: container_died matches source docker + "die".
+playbook = "container_died"
+plan = ["start_container:pg-radarr", "verify:container_running:pg-radarr"]
 
 [[expected.detection]]
 source = "journal"

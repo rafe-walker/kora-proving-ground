@@ -98,8 +98,12 @@ jobs:
       - id: names
         env:
           SHA: ${{ steps.ref.outputs.flynnos_commit }}
+          MATRIX: ${{ steps.plan.outputs.matrix }}
         run: |
           rc=0
+          mkdir -p score-in
+          # The ids this run was asked to score: the table reports one with no score as no_score.
+          printf '%s' "$MATRIX" | python3 -c 'import json,sys; print(json.dumps([i["id"] for i in json.load(sys.stdin)["include"]]))' > score-in/planned.json
           python3 -m forge.lab_score names --flynnos-src flynnos-src --flynnos-sha "$SHA" --out score-in/playbooks.json || rc=$?
           echo "names_rc=$rc" >> "$GITHUB_OUTPUT"
           mkdir -p score-in
@@ -107,7 +111,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: score-in
-          path: score-in/playbooks.json
+          path: |
+            score-in/playbooks.json
+            score-in/planned.json
           retention-days: 7
           if-no-files-found: error
 
@@ -230,7 +236,7 @@ jobs:
           REPO: ${{ needs.plan.outputs.flynnos_repo }}
           SHA: ${{ needs.plan.outputs.flynnos_commit }}
           SOURCE: ${{ needs.plan.outputs.flynnos_source }}
-        run: python3 -m forge.lab_score table --in scores --out score-out --flynnos-repo "$REPO" --flynnos-sha "$SHA" --flynnos-source "$SOURCE"
+        run: python3 -m forge.lab_score table --in scores --out score-out --planned scores/score-in/planned.json --flynnos-repo "$REPO" --flynnos-sha "$SHA" --flynnos-source "$SOURCE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forge-score

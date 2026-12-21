@@ -20,8 +20,13 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
 
 ## The rules of the exam
 
-- The Tentacle runs as `tentacle --mode warn --out FILE`, with **no config file**: its own
-  defaults, device id `pg`. The binary is built with `cargo build --release --locked -p tentacle`
+- The Tentacle runs as `tentacle --config <bundle>/extra/tentacle.toml --mode warn --out FILE`.
+  The config is the one a real device has, written by `harness/collector.sh`: device id `pg`,
+  the roles the scenario names (`tentacle_roles` in the scenario; a `pikvm-*` scenario is a
+  `pikvm`, a `media` target a `media_server` with a `media_drive`), and the **Docker collector
+  switched on wherever Docker runs on the target** (it is off by default). A real device reaches
+  Docker through a read-only events proxy; here the Tentacle runs as root and reads the socket
+  directly, which is the one difference. Everything else is the default. The binary is built with `cargo build --release --locked -p tentacle`
   from the flynnos commit under test (`flynnos.sha`), once per architecture.
 - A scenario expects a **real playbook name**, `none` (no plan may follow) or `gap` (Kora has
   no playbook for this fault: `wanted_playbook` says what it would need). A name that does not
@@ -33,15 +38,21 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
 - The **expected plan** is the exact list of steps, `verb` or `verb:arg:arg` (kora-core's
   own notation). A `*` stands for any one argument; a verb is never a wildcard. A restart of
   `memory` fails a plan that expects `restart_unit:pg-oom`.
+- **Warm-up.** The Tentacle starts at least 60 s before the injection (`PG_TENTACLE_WARMUP`), so
+  its start-up plans are over before the fault and cannot use up a playbook's cooldown.
 - A scenario the Tentacle could not run in is `not_run` with the reason, never a silent skip.
+- **Blind is not missed.** The scorer reads the collectors from the Tentacle's own start line
+  (`extra/tentacle.err`) and compares them with the sources the fault writes to. A scenario
+  whose fault only shows in a source nothing collects (`file`: a plain log file; `app` when the
+  apps collector is off) is `blind`, reported apart, never `missed`.
 
 ## Reading the numbers
 
 - **Start-up plans.** A Tentacle that has just started scans everything once, so the first
   seconds often hold plans (for example `collector_stalled`, `security_updates_waiting`)
-  before the fault is injected. They count as false alarms (`false_alarms`, and the
-  `false-alarm plans` column) because the lab scorer counts them the same way. `plans[].rel_s`
-  shows when each came, so start-up noise and real noise can be told apart.
+  before the fault is injected. They have their own column (`startup_plans`) and are **not**
+  false alarms: a quiet scenario is `false_alarm` only for a plan from the injection on.
+  They are still a finding about the Tentacle (FT-1385), just not about the scenario.
 - **`ready` is often false.** A plan whose confirm check failed (`oom_kill` confirms that
   memory really is above 90%) is a plan Kora would not act on. `caught` only says the
   playbook was chosen; `plan_ready` says it would also have passed its checks.
@@ -92,13 +103,19 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
 | `missed` | no plan in the window (`new_template` does not count) |
 | `quiet` / `false_alarm` | for `none` scenarios: no plan at all / at least one (`false_alarm_playbooks`) |
 | `gap_noticed` / `gap_silent` | for `gap` scenarios: she planned something in the window (`noticed_playbooks`) / nothing. Never counted as caught or missed |
+| `blind` | no collector the Tentacle started reads the source the fault writes to (`sources.no_collector`); not Kora's miss |
+| `masked` | the expected playbook was already planned during the warm-up and nothing came in the window, so its cooldown may have hidden the fault |
+| `tentacle_died` | the Tentacle was not running at the end (`tentacle.alive_at_stop` is false) and the run would have been a miss or "quiet"; a plan it made before dying still counts |
+| `no_score` | (table only) the scenario was planned but no `score.json` came back |
 | `not_run` | the Tentacle did not run here; `reason` says why (haos target, binary cannot run on the target, build failed...) |
 | `tentacle_failed` | it started and then wrote nothing and died (`extra/tentacle.err` in the bundle) |
 | `invalid_run` | the scenario's own inject/setup/collect failed, so nothing can be said |
 | `bad_name` | the expected playbook does not exist at the commit under test |
 
-Other fields: `false_alarms` is the number of plans before the injection (for `none`
-scenarios, all plans); `extra_plans` counts plans of other playbooks in the window while the
+Other fields: `false_alarms` is, for `none` scenarios, the number of plans from the injection on
+(0 for the rest); `startup_plans` is the number before the injection; `plan_record_only` is true
+when the exact plan only records (it does nothing); `sources` lists what the fault writes to and
+what had a collector; `run_error` is not copied (it can hold raw output); `extra_plans` counts plans of other playbooks in the window while the
 expected one was caught; `hints` says how many of the scenario's expected log lines the
 Tentacle's events held, so "never collected the line" and "collected it, no playbook fired"
 can be told apart; `careful` is true when the run status was not `ok` (for example

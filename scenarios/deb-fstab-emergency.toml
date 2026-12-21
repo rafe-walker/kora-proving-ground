@@ -7,8 +7,9 @@ hold_seconds = 20
 baseline_seconds = 10
 
 [expected]
-playbook = "gap"
-wanted_playbook = "fstab_emergency_mode"
+# Gap review (FT-1379): was a gap, but systemd cannot mount /mnt/pg-data (a *.mount unit fails): mount_missing matches by unit name.
+playbook = "mount_missing"
+plan = ["mount:@m", "verify:mount_present:@m"]
 
 [[expected.detection]]
 source = "journal"

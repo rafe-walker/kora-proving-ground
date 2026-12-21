@@ -1,3 +1,7 @@
+# Expectation (FT-1379 review): StartLimitIntervalSec=0 means systemd never gives up, so it never
+# logs "Start request repeated too quickly" and restart_loop (which needs that line) cannot match.
+# What systemd really logs for every exit is "Failed with result 'exit-code'.", which is unit_failed.
+# The give-up case is its own scenario: unit-start-limit-hit.
 id = "unit-crash-loop-arm64"
 title = "A systemd unit crashes and restarts in a loop (arm64)"
 target = "runner-arm"
@@ -7,8 +11,8 @@ hold_seconds = 30
 baseline_seconds = 10
 
 [expected]
-playbook = "restart_loop"
-plan = ["record:restart_loop"]
+playbook = "unit_failed"
+plan = ["reset_failed_unit:pg-crashloop.service", "restart_unit:pg-crashloop.service", "verify:unit_active:pg-crashloop.service"]
 
 [[expected.detection]]
 source = "journal"

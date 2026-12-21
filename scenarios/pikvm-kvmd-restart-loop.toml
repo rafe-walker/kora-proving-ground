@@ -8,8 +8,9 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "gap"
-wanted_playbook = "pikvm_kvmd_restart_loop"
+# Gap review (FT-1379): was a gap, but a kvmd* unit failing on a device with role pikvm: kvmd_down matches by unit, not by words.
+playbook = "kvmd_down"
+plan = ["record:kvmd_down"]
 
 [[expected.detection]]
 source = "journal"

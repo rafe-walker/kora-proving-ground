@@ -494,7 +494,7 @@ def aggregate(scores, meta, planned=None):
             r["plan_checked"] += 1 if s.get("plan_exact") is not None else 0
             r["plan_exact"] += 1 if s.get("plan_exact") else 0
             r["record_only"] += 1 if s.get("plan_record_only") else 0
-            r["ready"] += 1 if s.get("plan_ready") else 0
+            r["no_confirm_check"] += 1 if s.get("plan_ready") else 0
             if "time_to_detect_s" in s:
                 r["ttd"].append(s["time_to_detect_s"])
         r["extra_plans"] += int(s.get("extra_plans", 0))
@@ -509,7 +509,7 @@ def aggregate(scores, meta, planned=None):
         by.append(r)
     real = [r for r in by if r["playbook"] not in ("none", "gap")]
     tot = {k: sum(r[k] for r in real) for k in ("runs", "caught", "noticed_wrong_fix", "wrong_playbook", "missed", "unseen", "plan_checked", "plan_exact",
-                                                "record_only", "ready", "extra_plans")}
+                                                "record_only", "no_confirm_check", "extra_plans")}
     none = next((r for r in by if r["playbook"] == "none"), None)
     tot["quiet_runs"] = none["quiet"] if none else 0
     tot["false_alarm_runs"] = none["false_alarm"] if none else 0
@@ -536,7 +536,7 @@ def aggregate(scores, meta, planned=None):
 
 def _row(name):
     return OrderedDict(playbook=name, runs=0, caught=0, noticed_wrong_fix=0, wrong_playbook=0, missed=0, unseen=0, quiet=0, false_alarm=0,
-                       plan_checked=0, plan_exact=0, record_only=0, ready=0, false_alarm_plans=0, extra_plans=0,
+                       plan_checked=0, plan_exact=0, record_only=0, no_confirm_check=0, false_alarm_plans=0, extra_plans=0,
                        startup_plans=0, not_scored=0, ttd=[])
 
 
@@ -551,7 +551,7 @@ def render_md(t):
            ""]
     out.append(f"**Scored on a real playbook: {tot['runs']} runs.**")
     out += ["",
-            f"- **caught {tot['caught']}** (of which record only {tot['record_only']}, of which ready to act {tot['ready']}); exact plan {tot['plan_exact']} of {tot['plan_checked']} checked",
+            f"- **caught {tot['caught']}** (of which record only {tot['record_only']}, ready: not tested, the hook runs no confirm checks); exact plan {tot['plan_exact']} of {tot['plan_checked']} checked",
             f"- **noticed with the wrong fix {tot['noticed_wrong_fix']}** (a plan about the right thing from another playbook; never counted as caught)",
             f"- **missed {tot['missed']}** (the Tentacle saw the line or state, Kora did not plan) and **unseen {tot['unseen']}** (not one expected line reached the Tentacle's events)",
             f"- wrong playbook {tot['wrong_playbook']}; blind {tot['blind']} (no collector reads it); not testable {tot['not_testable']}; masked {tot['masked']}; Tentacle died {tot['tentacle_died']}; no score {tot['no_score']}; not run {tot['not_run']}; other {tot['tentacle_failed'] + tot['invalid_run'] + tot['bad_name']}",
@@ -569,7 +569,7 @@ def render_md(t):
         plan = f"{r['plan_exact']}/{r['plan_checked']}" if r["plan_checked"] else ""
         med = "" if r["median_time_to_detect_s"] is None else r["median_time_to_detect_s"]
         out.append(f"| `{r['playbook']}` | {r['runs']} | {r['caught']} | {r['noticed_wrong_fix']} | {r['wrong_playbook']} | {r['missed']} | {r['unseen']} | {plan} | {r['record_only']} | "
-                   f"{r['ready']} | {r['extra_plans']} | {r['startup_plans']} | {med} |")
+                   f"not tested | {r['extra_plans']} | {r['startup_plans']} | {med} |")
     if t["gaps"]:
         out += ["", "**Gaps: scenarios whose fault Kora has no playbook for** (not counted as caught or missed)", "",
                 "| scenario | playbook it would need | what Kora planned |", "|---|---|---|"]

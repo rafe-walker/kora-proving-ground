@@ -69,6 +69,10 @@ tentacle_config() {
     echo "roles = [${roles%, }]"
     echo "state_dir = \"$state/tentacle-state\""
     echo "log_dir = \"$state/tentacle-log\""
+    # A real device has names to probe (empty would mean Kora's host name, and there is no Kora here):
+    # without this the network collector runs no DNS probe at all.
+    echo '[collectors.network]'
+    echo 'dns_names = ["example.com"]'
     if [[ $tentacle_docker == true ]]; then
       echo '[collectors.docker]'
       echo 'enabled = true'

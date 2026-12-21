@@ -345,8 +345,11 @@ class Table(unittest.TestCase):
             d.update(kw)
             return d
         t = L.aggregate([s("a", plan_ready=True, plan_record_only=True), s("b", plan_ready=False, plan_record_only=False)], {})
-        self.assertEqual((t["totals"]["ready"], t["totals"]["record_only"], t["totals"]["plan_exact"]), (1, 1, 2))
-        self.assertIn("record-only", L.render_md(t))
+        self.assertEqual((t["totals"]["no_confirm_check"], t["totals"]["record_only"], t["totals"]["plan_exact"]), (1, 1, 2))
+        md = L.render_md(t)
+        self.assertIn("record-only", md)
+        self.assertIn("ready: not tested", md)
+        self.assertNotIn("ready to act", md)
 
 
 class Names(unittest.TestCase):

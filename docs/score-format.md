@@ -61,7 +61,7 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
   nothing blocked and every confirm check `passed`. In the `--out` hook the checks are not run
   (their outcome is `not_run`: no live device state to ask), so a plan can only be ready when it has
   no check or one that needs nothing. In the 23-scenario reruns every non-ready plan had `not_run`
-  checks and none had a failed one. Read `ready` as "needed no live check", never as "would not act".
+  checks and none had a failed one. The table prints `ready: not tested`; the count of plans that needed no live check is kept in `forge-score.json` as `no_confirm_check`. Never read it as "would act" or "would not act".
 - **`hints` are best effort.** The Tentacle scrubs what it records (addresses, names), so a
   hint that holds an address can never match. `unseen` is a lead, not proof the line was lost.
 - **One run is one sample.** Detectors that need minutes or hours of samples (trends, silence)

@@ -57,9 +57,11 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
   before the fault is injected. They have their own column (`startup_plans`) and are **not**
   false alarms: a quiet scenario is `false_alarm` only for a plan from the injection on.
   They are still a finding about the Tentacle (FT-1385), just not about the scenario.
-- **`ready` is often false.** A plan whose confirm check failed (`oom_kill` confirms that
-  memory really is above 90%) is a plan Kora would not act on. `caught` only says the
-  playbook was chosen; `plan_ready` says it would also have passed its checks.
+- **`ready` is mostly false, and that is the hook, not Kora.** `plan_ready` is kora-core's `ready()`:
+  nothing blocked and every confirm check `passed`. In the `--out` hook the checks are not run
+  (their outcome is `not_run`: no live device state to ask), so a plan can only be ready when it has
+  no check or one that needs nothing. In the 23-scenario reruns every non-ready plan had `not_run`
+  checks and none had a failed one. Read `ready` as "needed no live check", never as "would not act".
 - **`hints` are best effort.** The Tentacle scrubs what it records (addresses, names), so a
   hint that holds an address can never match. `unseen` is a lead, not proof the line was lost.
 - **One run is one sample.** Detectors that need minutes or hours of samples (trends, silence)

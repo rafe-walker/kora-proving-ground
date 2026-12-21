@@ -8,7 +8,8 @@ baseline_seconds = 10
 packages = ["postgresql"]
 
 [expected]
-playbook = "auth_failure_burst"
+playbook = "gap"
+wanted_playbook = "auth_failure_burst"
 
 [[expected.detection]]
 source = "file"

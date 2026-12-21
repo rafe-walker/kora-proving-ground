@@ -7,7 +7,9 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "pi_sd_card_lost"
+# Gap review (FT-1379): was a gap, but "mmcblk0: recovery failed!" has "mmc" and "failed": mmc_errors matches source kernel.
+playbook = "mmc_errors"
+plan = ["record:mmc_errors"]
 
 [[expected.detection]]
 source = "kernel"

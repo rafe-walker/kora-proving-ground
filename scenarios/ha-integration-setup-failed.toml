@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "ha_integration_not_ready"
+playbook = "gap"
+wanted_playbook = "ha_integration_not_ready"
 
 [[expected.detection]]
 source = "journal"

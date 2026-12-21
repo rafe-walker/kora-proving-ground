@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "kmod_load_failed"
+playbook = "gap"
+wanted_playbook = "kmod_load_failed"
 
 [[expected.detection]]
 source = "journal"

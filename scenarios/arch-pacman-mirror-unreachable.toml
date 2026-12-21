@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "pacman_mirror_unreachable"
+plan = ["record:pacman_mirror_unreachable"]
 
 [[expected.detection]]
 source = "journal"

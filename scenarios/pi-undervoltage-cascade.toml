@@ -7,7 +7,9 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "pi_power_cascade"
+# Gap review (FT-1379): was a gap, but "Undervoltage detected!" is pi_undervoltage; the read-only remount that follows is its symptom (fs_readonly).
+playbook = "pi_undervoltage"
+plan = ["record:pi_undervoltage"]
 
 [[expected.detection]]
 source = "kernel"

@@ -10,7 +10,8 @@ hold_seconds = 10
 baseline_seconds = 20
 
 [expected]
-playbook = "stream_stutter_io_pressure"
+playbook = "stream_stutter_io"
+plan = ["pause_torrents:qbittorrent", "verify:jellyfin_stream_ok"]
 
 [[expected.detection]]
 source = "metrics"

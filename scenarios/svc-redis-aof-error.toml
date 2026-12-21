@@ -8,7 +8,8 @@ baseline_seconds = 10
 packages = ["redis-server"]
 
 [expected]
-playbook = "redis_aof_write_error"
+playbook = "gap"
+wanted_playbook = "redis_aof_write_error"
 
 [[expected.detection]]
 source = "journal"

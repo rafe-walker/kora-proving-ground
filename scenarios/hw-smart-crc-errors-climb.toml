@@ -8,7 +8,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "disk_cable_crc_errors"
+playbook = "gap"
+wanted_playbook = "disk_cable_crc_errors"
 
 [[expected.detection]]
 source = "journal"

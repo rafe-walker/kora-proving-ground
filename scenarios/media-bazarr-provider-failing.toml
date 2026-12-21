@@ -9,7 +9,8 @@ hold_seconds = 15
 baseline_seconds = 15
 
 [expected]
-playbook = "subtitle_provider_failing"
+playbook = "gap"
+wanted_playbook = "subtitle_provider_failing"
 
 [[expected.detection]]
 source = "journal"

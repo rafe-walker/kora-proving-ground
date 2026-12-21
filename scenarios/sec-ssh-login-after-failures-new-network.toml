@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "login_new_network"
+plan = ["record:login_new_network"]
 
 [[expected.detection]]
 source = "journal"

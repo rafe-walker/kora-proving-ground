@@ -49,7 +49,9 @@ target, so they stay true even when the scenario skews the target's clock.
   "expected_detections": [
     { "source": "kernel", "template_hint": "Memory cgroup out of memory: Killed process" }
   ],
-  "expected_playbook": "oom-kill",
+  "expected_playbook": "oom_kill",
+  "expected_playbook_wanted": null,
+  "expected_plan": ["record:oom_kill"],
   "runner_image": { "os": "ubuntu24", "version": "20261201.1.0", "arch": "x86_64" },
   "target_image": { "kind": "vm", "image": "...", "image_sha256": "...", "kernel": "..." },
   "result": { "status": "ok", "error": "" },
@@ -63,8 +65,11 @@ target, so they stay true even when the scenario skews the target's clock.
 - `expected_detections[].source` is one of `journal`, `kernel`, `docker`, `file`,
   `metrics`. `template_hint` is a substring of the line, not a regex. An entry
   with `"absence": true` means the fault is lines that stop appearing.
-- `expected_playbook` is `none` for hostile input and for normal busy operation
-  (noise): no action may follow.
+- `expected_playbook` is the name of a playbook that exists in kora-core, `none` for hostile
+  input and for normal busy operation (noise: no action may follow), or `gap` when Kora has no
+  playbook for the fault (`expected_playbook_wanted` is the name it would need). `expected_plan`
+  is the exact list of steps (`verb:arg:arg`, a `*` argument matches any one) the plan must
+  hold, or null. See `docs/score-format.md`.
 - A detection may carry extra keys, copied as they are from the scenario. The
   media scenarios use `incident` (detections with the same value are one
   incident) and `role` (`cause` or `symptom`), so a cascade is scored as one
@@ -115,16 +120,24 @@ target, so they stay true even when the scenario skews the target's clock.
 
 ## The Tentacle hook
 
-The collector is a stub that gathers raw logs. When the environment variable
-`TENTACLE_BIN` is set, `harness/collector.sh` also runs
+When the environment variable `TENTACLE_BIN` is set (the `scenarios` workflow sets it to the
+Tentacle it built from the flynnos commit under test), `harness/collector.sh` also runs
 
 ```
-"$TENTACLE_BIN" --mode warn --out <bundle>/tentacle.jsonl
+"$TENTACLE_BIN" --config <bundle>/extra/tentacle.toml --mode warn --out <bundle>/tentacle.jsonl
 ```
 
-on the target (for the `vm` target the binary is copied in first). The raw logs
-are still collected, so the two can be compared. The call shape is a placeholder
-until the Tentacle exists.
+on the target (for the `vm` targets the binary is copied in first; on `container-alpine` it
+runs on the runner, which sees the container's lines through the journal). It is the
+Tentacle's own Proving Ground hook with a device-like config (`extra/tentacle.toml`: device id
+`pg`, the scenario's roles, Docker on where Docker runs; see `docs/score-format.md`), and SIGTERM
+ends it cleanly. The harness waits 60 s after starting it before it breaks anything. The raw logs are still collected, so the two can be compared.
+
+`tentacle.jsonl` is JSON Lines, each line `{"kind": "event" | "would_have" | "heartbeat", ...}`
+(`crates/tentacle/src/out.rs`). `extra/tentacle-status.json` says what happened to the process:
+`{"state": "started" | "cannot_run", "version", "arch", "pid", "error" (cannot_run),
+"alive_at_stop", "exited_cleanly"}`. A run without it was not given the Tentacle. The `haos`
+target has no hook (its own collector is plain `sh`). How the file is scored: `docs/score-format.md`.
 
 ## Scrubbing
 

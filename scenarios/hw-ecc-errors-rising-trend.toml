@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ram_dying"
+playbook = "mce_edac"
+plan = ["record:mce_edac"]
 
 [[expected.detection]]
 source = "kernel"

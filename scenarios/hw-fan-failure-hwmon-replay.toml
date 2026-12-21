@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "fan_failure"
+playbook = "gap"
+wanted_playbook = "fan_failure"
 
 [[expected.detection]]
 source = "journal"

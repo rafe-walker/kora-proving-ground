@@ -7,7 +7,8 @@ hold_seconds = 20
 baseline_seconds = 10
 
 [expected]
-playbook = "clock_drift"
+playbook = "clock_jump"
+plan = ["time_sync", "verify:clock_synced"]
 
 [[expected.detection]]
 source = "journal"

@@ -9,7 +9,8 @@ hold_seconds = 15
 baseline_seconds = 15
 
 [expected]
-playbook = "arr_import_failed"
+playbook = "gap"
+wanted_playbook = "arr_import_failed"
 
 [[expected.detection]]
 source = "journal"

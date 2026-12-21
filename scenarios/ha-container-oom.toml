@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "oom_kill"
+plan = ["record:oom_kill"]
 
 [[expected.detection]]
 source = "kernel"

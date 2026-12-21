@@ -12,7 +12,8 @@ hold_seconds = 270
 baseline_seconds = 20
 
 [expected]
-playbook = "vpn_down_while_downloading"
+playbook = "vpn_down_qbittorrent"
+plan = ["stop_container:qbittorrent", "verify:container_stopped:qbittorrent"]
 
 [[expected.detection]]
 source = "journal"

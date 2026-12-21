@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "failed_login_burst"
+plan = ["record:failed_login_burst"]
 
 [[expected.detection]]
 source = "journal"

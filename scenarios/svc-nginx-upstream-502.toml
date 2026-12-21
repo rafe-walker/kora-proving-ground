@@ -8,7 +8,8 @@ baseline_seconds = 15
 packages = ["nginx"]
 
 [expected]
-playbook = "upstream_down"
+playbook = "gap"
+wanted_playbook = "upstream_down"
 
 [[expected.detection]]
 source = "file"

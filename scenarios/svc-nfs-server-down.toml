@@ -8,7 +8,8 @@ baseline_seconds = 15
 packages = ["nfs-kernel-server", "nfs-common"]
 
 [expected]
-playbook = "nfs_server_unreachable"
+playbook = "gap"
+wanted_playbook = "nfs_server_unreachable"
 
 [[expected.detection]]
 source = "kernel"

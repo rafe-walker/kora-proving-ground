@@ -13,6 +13,7 @@ baseline_seconds = 15
 
 [expected]
 playbook = "container_unhealthy"
+plan = ["restart_container:pg-gluetun", "verify:container_healthy:pg-gluetun"]
 
 [[expected.detection]]
 source = "journal"

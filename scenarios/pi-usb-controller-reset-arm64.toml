@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "usb_reset"
+plan = ["record:usb_reset"]
 
 [[expected.detection]]
 source = "kernel"

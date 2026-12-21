@@ -11,9 +11,48 @@ inputs:
       harness failure still fails the step.
     required: false
     default: "false"
+  tentacle-dir:
+    description: >-
+      Folder that holds the real Tentacle binary (named `tentacle`), downloaded from the
+      build job. Empty: the stub collector only, as before. When set and the binary is
+      not there, the run goes on without it and the score says why (FT-1379).
+    required: false
+    default: ""
+  score:
+    description: >-
+      "true": score the run against its truth when it ends (forge.lab_score), write
+      score.json into the bundle and upload it as the artifact score-<id>.
+    required: false
+    default: "false"
+  playbooks:
+    description: Path of playbooks.json (the playbooks that exist at the flynnos commit under test)
+    required: false
+    default: ""
+  flynnos-sha:
+    description: The flynnos commit the Tentacle was built from (written into the score)
+    required: false
+    default: ""
+  flynnos-source:
+    description: pin, main or ref (written into the score)
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
+    - name: Find the Tentacle
+      if: ${{ inputs.tentacle-dir != '' }}
+      shell: bash
+      env:
+        TENTACLE_DIR: ${{ inputs.tentacle-dir }}
+      run: |
+        if [[ -f $TENTACLE_DIR/tentacle ]]; then
+          chmod +x "$TENTACLE_DIR/tentacle"
+          echo "TENTACLE_BIN=$(cd "$TENTACLE_DIR" && pwd)/tentacle" >> "$GITHUB_ENV"
+          "$TENTACLE_DIR/tentacle" --version || echo "::warning::the Tentacle binary does not run on this runner"
+        else
+          echo "PG_TENTACLE_REASON=the Tentacle build for this architecture did not produce a binary (see the build job)" >> "$GITHUB_ENV"
+          echo "::warning::no Tentacle binary: this scenario runs with the stub collector only"
+        fi
     - name: Run the scenario
       shell: bash
       env:
@@ -27,6 +66,23 @@ runs:
         else
           exit "$rc"
         fi
+    - name: Score the run
+      # Even when the run failed: a failed run is scored as invalid_run, with its reason.
+      if: ${{ always() && inputs.score == 'true' }}
+      shell: bash
+      env:
+        SCENARIO: ${{ inputs.scenario }}
+        PLAYBOOKS: ${{ inputs.playbooks }}
+        SHA: ${{ inputs.flynnos-sha }}
+        SOURCE: ${{ inputs.flynnos-source }}
+      run: |
+        args=(--bundle "bundle/$SCENARIO" --flynnos-sha "$SHA" --flynnos-source "$SOURCE")
+        [[ -z $PLAYBOOKS || ! -f $PLAYBOOKS ]] || args+=(--playbooks "$PLAYBOOKS")
+        if [[ -d bundle/$SCENARIO ]]; then
+          python3 -m forge.lab_score one "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::warning::no bundle for $SCENARIO: nothing to score"
+        fi
     - name: Upload the bundle
       if: ${{ always() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -34,4 +90,12 @@ runs:
         name: bundle-${{ inputs.scenario }}
         path: bundle/${{ inputs.scenario }}
         retention-days: 14
+        if-no-files-found: warn
+    - name: Upload the score
+      if: ${{ always() && inputs.score == 'true' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: score-${{ inputs.scenario }}
+        path: bundle/${{ inputs.scenario }}/score.json
+        retention-days: 30
         if-no-files-found: warn

@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "ssh_brute_force"
+playbook = "failed_login_burst"
+plan = ["record:failed_login_burst"]
 
 [[expected.detection]]
 source = "journal"

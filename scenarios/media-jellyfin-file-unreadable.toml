@@ -9,7 +9,8 @@ hold_seconds = 15
 baseline_seconds = 15
 
 [expected]
-playbook = "media_file_unreadable"
+playbook = "gap"
+wanted_playbook = "media_file_unreadable"
 
 [[expected.detection]]
 source = "journal"

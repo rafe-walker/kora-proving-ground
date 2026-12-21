@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "package_conflict"
+playbook = "conflicting_packages"
+plan = ["apt_simulate", "verify:simulation_clean"]
 
 [[expected.detection]]
 source = "journal"

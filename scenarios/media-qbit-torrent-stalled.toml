@@ -9,7 +9,8 @@ hold_seconds = 90
 baseline_seconds = 15
 
 [expected]
-playbook = "torrent_stalled"
+playbook = "gap"
+wanted_playbook = "torrent_stalled"
 
 [[expected.detection]]
 source = "journal"

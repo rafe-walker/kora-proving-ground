@@ -8,7 +8,8 @@ hold_seconds = 15
 baseline_seconds = 15
 
 [expected]
-playbook = "jellyfin_transcode_failed"
+playbook = "gap"
+wanted_playbook = "jellyfin_transcode_failed"
 
 [[expected.detection]]
 source = "journal"

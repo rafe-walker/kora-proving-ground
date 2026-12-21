@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "thermal_throttle"
+plan = ["record:thermal_throttle"]
 
 [[expected.detection]]
 source = "journal"

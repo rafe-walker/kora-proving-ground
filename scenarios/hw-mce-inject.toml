@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "mce_hardware_error"
+plan = ["record:mce_hardware_error"]
 
 [[expected.detection]]
 source = "kernel"

@@ -9,7 +9,8 @@ hold_seconds = 15
 baseline_seconds = 15
 
 [expected]
-playbook = "media_library_permission_denied"
+playbook = "gap"
+wanted_playbook = "media_library_permission_denied"
 
 [[expected.detection]]
 source = "journal"

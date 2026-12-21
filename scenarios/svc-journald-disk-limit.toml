@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "journald_space_limit"
+playbook = "gap"
+wanted_playbook = "journald_space_limit"
 
 [[expected.detection]]
 source = "journal"

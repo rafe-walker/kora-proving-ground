@@ -59,7 +59,7 @@ collector() { # start|stop
   if declare -F t_collect >/dev/null; then
     t_collect "$1"
   elif [[ $1 == start ]]; then
-    t_run "PG_TENTACLE_BIN='${PG_TENTACLE_BIN}' $PG_REMOTE_HOME/harness/collector.sh start $PG_REMOTE_OUT"
+    t_run "PG_TENTACLE_BIN='${PG_TENTACLE_BIN}' PG_TENTACLE_ROLES='${PG_TENTACLE_ROLES:-}' $PG_REMOTE_HOME/harness/collector.sh start $PG_REMOTE_OUT"
   else
     t_run "$PG_REMOTE_HOME/harness/collector.sh stop $PG_REMOTE_OUT"
   fi
@@ -117,6 +117,17 @@ trap finish EXIT
 # TENTACLE_BIN is the hook for the real probe; the stub is used when it is unset.
 PG_TENTACLE_BIN=${TENTACLE_BIN:-}
 export PG_TENTACLE_BIN
+PG_TENTACLE_ROLES=$(sc get "$id" tentacle_roles)
+export PG_TENTACLE_ROLES
+# The real Tentacle plans a few things as it starts (stalled collector, updates waiting, held packages),
+# and a playbook that has just planned is on cooldown. Give it time to finish that before anything is
+# broken, so a start-up plan is never mistaken for the fault or uses up the cooldown the fault needs.
+warmup=0
+if [[ -n $PG_TENTACLE_BIN ]]; then
+  warmup=${PG_TENTACLE_WARMUP:-60}
+  [[ $baseline -ge $warmup ]] || baseline=$warmup
+  time_limit=$((time_limit + warmup))
+fi
 
 t_up
 run_steps "$id" setup || {

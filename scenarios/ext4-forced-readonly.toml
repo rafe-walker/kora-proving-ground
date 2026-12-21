@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "fs_readonly"
+plan = ["record:fs_readonly"]
 
 [[expected.detection]]
 source = "kernel"

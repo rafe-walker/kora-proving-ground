@@ -34,4 +34,4 @@ Run one by hand: `gh workflow run scenarios.yml -f scenarios=oom-kill-stress-ng`
 
 ## Status
 
-Version 1 of the catalogue and harness. The Tentacle does not exist yet: a collector stub gathers raw logs instead, and `TENTACLE_BIN` is the hook for the real probe. See the pull request for which targets have run on GitHub.
+The `scenarios` workflow builds the real Tentacle from the flynnos commit under test, runs it in warn mode inside every scenario it can, and scores each run against its truth: caught, missed, wrong playbook, false alarm, per playbook, and whether the plan has the exact verb and target (`docs/score-format.md`). A scenario whose fault Kora has no playbook for says `gap` instead of naming a playbook that does not exist.

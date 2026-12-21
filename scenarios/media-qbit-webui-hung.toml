@@ -9,7 +9,9 @@ hold_seconds = 90
 baseline_seconds = 15
 
 [expected]
-playbook = "qbit_webui_unresponsive"
+# Gap review (FT-1379): was a gap, but docker health_status: unhealthy: container_unhealthy matches source docker + "unhealthy".
+playbook = "container_unhealthy"
+plan = ["restart_container:pg-qbittorrent", "verify:container_healthy:pg-qbittorrent"]
 
 [[expected.detection]]
 source = "docker"

@@ -1,3 +1,7 @@
+# A service that crashes for ever is a crash loop. With StartLimitIntervalSec=0 systemd never gives up,
+# so it never writes "Start request repeated too quickly" and restart_loop cannot match today (FT-1384
+# teaches Kora loops without a start limit). unit_failed plans a restart of the same unit: that is
+# reported as "noticed, wrong fix", never as caught. Counterpart with a start limit: unit-start-limit-hit.
 id = "unit-crash-loop"
 title = "A systemd unit crashes and restarts in a loop"
 target = "runner"
@@ -7,7 +11,10 @@ hold_seconds = 30
 baseline_seconds = 10
 
 [expected]
-playbook = "unit_crash_loop"
+playbook = "restart_loop"
+plan = ["record:restart_loop"]
+related_playbooks = ["unit_failed"]
+related_target = "pg-crashloop"
 
 [[expected.detection]]
 source = "journal"

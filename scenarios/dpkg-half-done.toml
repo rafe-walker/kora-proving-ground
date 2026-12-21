@@ -7,7 +7,9 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "dpkg_broken"
+playbook = "dpkg_interrupted"
+plan = ["apt_simulate", "verify:simulation_clean", "dpkg_configure", "verify:simulation_clean"]
+triage = { side = "tentacle", note = "the half-installed package is real (dpkg -i fails for real) but the packages collector polls every 6 h, so a fault made after it started is not seen for hours. Scenario is right" }
 
 [[expected.detection]]
 source = "journal"

@@ -10,8 +10,16 @@
 # Hook: when PG_TENTACLE_BIN is set, the real Tentacle runs as well, in warn
 # mode, and its events and "would have done" plans go to DIR/tentacle.jsonl.
 # The raw logs are still collected, so Kora can compare the two.
-# Assumed call shape (to be settled when the Tentacle exists):
 #   "$PG_TENTACLE_BIN" --mode warn --out DIR/tentacle.jsonl
+# The call is the Tentacle's own Proving Ground hook (crates/tentacle/src/main.rs). It gets a
+# config like a real device's (extra/tentacle.toml): device id "pg", the roles the scenario
+# names (PG_TENTACLE_ROLES, for playbooks that match on device_role), and the Docker collector
+# switched on wherever Docker runs on the target. A real device reaches Docker through a read-only
+# events proxy; here the Tentacle runs as root and reads the socket directly. Defaults for the rest.
+# SIGTERM ends it cleanly. What happened to it is written to DIR/extra/tentacle-status.json
+# (docs/score-format.md), so a run where it could not start says so and is never silently
+# scored as "missed". Its start line (extra/tentacle.err) names the collectors that really ran:
+# the scorer compares them with the sources a fault writes to (outcome "blind").
 set -euo pipefail
 
 cmd=${1:?usage: collector.sh start|stop DIR}
@@ -26,6 +34,52 @@ watched_more=(/var/log/audit/audit.log /var/log/dnf5.log /var/log/dnf.log /var/l
   /var/log/postgresql/*.log /var/log/redis/*.log /var/log/samba/log.smbd
   /var/log/unattended-upgrades/unattended-upgrades.log /var/log/pg-*.log)
 more_name() { local n=${1#/var/log/}; echo "${n//\//-}"; }
+
+# Write DIR/extra/tentacle-status.json from key=value pairs (values are text, true/false are booleans).
+tentacle_status() {
+  python3 - "$dir/extra/tentacle-status.json" "$@" <<'PY'
+import json, os, sys
+path, pairs = sys.argv[1], sys.argv[2:]
+try:
+    doc = json.load(open(path))
+except (OSError, ValueError):
+    doc = {}
+for pair in pairs:
+    key, _, val = pair.partition("=")
+    doc[key] = {"true": True, "false": False}.get(val, val)
+tmp = path + ".tmp"
+json.dump(doc, open(tmp, "w"))
+os.replace(tmp, path)
+PY
+}
+
+# Write DIR/extra/tentacle.toml. Roles come from PG_TENTACLE_ROLES (comma separated, may be empty).
+tentacle_config() {
+  local roles="" r
+  IFS=, read -r -a _roles <<<"${PG_TENTACLE_ROLES:-}"
+  for r in ${_roles[@]+"${_roles[@]}"}; do
+    [[ -z $r ]] || roles+="\"$r\", "
+  done
+  tentacle_docker=false
+  if [[ -d $dir/.collector && -f $state/docker.pid ]]; then tentacle_docker=true; fi
+  mkdir -p "$state/tentacle-state" "$state/tentacle-log"
+  {
+    echo 'device = "pg"'
+    echo 'mode = "warn"'
+    echo "roles = [${roles%, }]"
+    echo "state_dir = \"$state/tentacle-state\""
+    echo "log_dir = \"$state/tentacle-log\""
+    # A real device has names to probe (empty would mean Kora's host name, and there is no Kora here):
+    # without this the network collector runs no DNS probe at all.
+    echo '[collectors.network]'
+    echo 'dns_names = ["example.com"]'
+    if [[ $tentacle_docker == true ]]; then
+      echo '[collectors.docker]'
+      echo 'enabled = true'
+      echo 'socket = "/var/run/docker.sock"'
+    fi
+  } >"$dir/extra/tentacle.toml"
+}
 
 spawn() { # name command...
   local name=$1
@@ -64,18 +118,48 @@ start)
     >/dev/null 2>"$dir/extra/metrics.err" </dev/null &
   echo $! >"$state/metrics.pid"
   if [[ -n ${PG_TENTACLE_BIN:-} ]]; then
-    spawn tentacle "$PG_TENTACLE_BIN" --mode warn --out "$dir/tentacle.jsonl"
+    # Does the binary run here at all (glibc, architecture)? Say so either way.
+    if tver=$("$PG_TENTACLE_BIN" --version 2>&1); then
+      tentacle_config
+      if ! tcheck=$("$PG_TENTACLE_BIN" check-config --config "$dir/extra/tentacle.toml" 2>&1); then
+        tentacle_status state=cannot_run "error=config refused: $(printf '%s' "$tcheck" | head -n 1 | cut -c1-160)" "arch=$(uname -m)"
+        sleep 2
+        exit 0
+      fi
+      spawn tentacle "$PG_TENTACLE_BIN" --config "$dir/extra/tentacle.toml" --mode warn --out "$dir/tentacle.jsonl"
+      tentacle_status state=started "version=$tver" "pid=$(cat "$state/tentacle.pid")" "arch=$(uname -m)" "docker=$tentacle_docker"
+    else
+      tentacle_status state=cannot_run "error=$(printf '%s' "$tver" | head -n 1 | cut -c1-200)" "arch=$(uname -m)"
+    fi
   fi
   sleep 2
   ;;
 stop)
   sleep 2 # let the last lines arrive
+  tpid=""
+  if [[ -f $state/tentacle.pid ]]; then
+    tpid=$(cat "$state/tentacle.pid")
+    if kill -0 "$tpid" 2>/dev/null; then tentacle_status alive_at_stop=true; else tentacle_status alive_at_stop=false; fi
+  fi
   for pidfile in "$state"/*.pid; do
     [[ -e $pidfile ]] || continue
     pid=$(cat "$pidfile")
     kill "$pid" 2>/dev/null || true
   done
   sleep 1
+  # SIGTERM makes the Tentacle flush what it holds and write it before it exits: wait for that.
+  if [[ -n $tpid ]]; then
+    for _ in $(seq 1 24); do
+      kill -0 "$tpid" 2>/dev/null || break
+      sleep 0.5
+    done
+    if kill -0 "$tpid" 2>/dev/null; then
+      kill -9 "$tpid" 2>/dev/null || true
+      tentacle_status exited_cleanly=false
+    else
+      tentacle_status exited_cleanly=true
+    fi
+  fi
   for f in "${watched_files[@]}"; do
     base=$(basename "$f")
     if [[ -f $f && -f $state/$base.lines ]]; then

@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "container_died"
+plan = ["start_container:homeassistant", "verify:container_running:homeassistant"]
 
 [[expected.detection]]
 source = "docker"

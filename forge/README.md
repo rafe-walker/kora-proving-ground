@@ -185,8 +185,10 @@ inputs it always had.
   which starts at once, tests the new sha, so a merge does not wait for a long round. A round whose sha differs
   from the previous round's is tagged `trigger: merge` in `round.json`.
 * **Concurrency.** The free plan allows 20 jobs at once for the account. The dispatcher keeps the weights of the
-  running Forge jobs (their widest parallel stage) at 16 or less; its own job is 1; that leaves 3 for the short
-  plan, merge and publish jobs. Heaviest first: mutant-killers 10, scrub-redteam 4, the rest 2 each.
+  running Forge jobs (their widest parallel stage) at 18 or less; its own job is 1; that leaves 1 spare. A job
+  counts as its weight, or as fewer when fewer of its jobs are really queued or running (it asks GitHub for the
+  run's jobs on every poll; an error counts as the full weight), so the slots a finished shard stage no longer
+  uses start the next job. Heaviest first: mutant-killers 12, scrub-redteam 4, the rest 2 each.
 * **Fair use.** This is ordinary testing of our own software on free runners of a public repo: no mining, no
   serving of traffic.
 
@@ -219,12 +221,20 @@ or a new kp commit makes a new key.
 
 ### Shorter rounds
 
-* **mutant-killers runs 16 shards** (was 8), at most 10 at a time, each capped at 35 minutes of cargo-mutants
-  (partial work is still kept). A finished shard is saved in the Actions cache under a key made from the flynnos
-  sha, the files, packages, cargo-mutants version, toolchain, cap and the shard number; the next round on the
-  same sha restores it and skips the checkout, toolchain and cargo-mutants. A partial shard is never saved.
-* GGUF models and llama.cpp are cached by sha256 (`actions/cache`, as before); Rust is cached by
-  `Swatinem/rust-cache` keyed on the flynnos sha.
+* **mutant-killers runs 24 shards** (FT-1290; was 16 and 8 before), at most 12 at a time (two even waves of
+  about 14 minutes), each capped at 35 minutes of cargo-mutants (partial work is still kept). A finished shard
+  is saved in the Actions cache under a key made from the **content of the crates under test** (their source,
+  tests and manifests, the workspace crates they depend on by path, the workspace manifest and lockfile; see
+  `forge/mutants/treekey.py`), the files, packages, cargo-mutants version, toolchain, cap and the shard layout.
+  Flynnos main moves many times a day in crates this job never reads; those rounds restore every shard and skip
+  the toolchain and cargo-mutants (about 30 minutes saved). A partial shard is never saved.
+* **The model work is cut into parallel legs.** mutant-killers writes its replies in 4 legs (every 4th task each)
+  instead of one 38-minute job; scrub-redteam cuts the big model into 3 legs of 100 templates (about 22 minutes
+  instead of 64) and keeps the small one whole. The counts and the cases are the same as before: the legs'
+  templates and replies are joined before judging (`forge-gen-<model>-<leg>`, `forge-mut-gen-<model>-<leg>`).
+* GGUF models and llama.cpp are cached by sha256 (`actions/cache`, as before; the 25B model is 11 GiB, over
+  the repository's cache budget, so each of its legs downloads it, about a minute); Rust is cached by
+  `Swatinem/rust-cache` keyed on the code under test.
 * **Storage.** Intermediate artifacts are kept 3 days, results boards 7 days, per-round files (`forge-round`,
   `forge-digest`) 7 days, and the daily summary (`forge-daily`) 30 days.
 

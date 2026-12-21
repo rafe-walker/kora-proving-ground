@@ -38,10 +38,21 @@ def main(argv=None):
     ap.add_argument("--samples", type=int, default=2)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--deadline-minutes", type=float, default=60)
+    ap.add_argument("--part", type=int, default=0, help="this leg, 0-based: it works on every parts-th task from here")
+    ap.add_argument("--parts", type=int, default=1, help="how many parallel legs share the tasks")
     a = ap.parse_args(argv)
+    if not (1 <= a.parts <= 8 and 0 <= a.part < a.parts):
+        raise SystemExit("--parts must be 1..8 and --part 0..parts-1")
     prompts = load_prompts(a.smoke)
     row = fetch.model_row(a.model)
     recs = [json.loads(x) for x in a.tasks.read_text(encoding="utf-8").splitlines() if x.strip()]
+    recs = recs[a.part::a.parts]  # the pick round-robins over files, so every leg gets a mix
+    if not recs:
+        print(f"gen: leg {a.part}/{a.parts} has no task")
+        a.out.mkdir(parents=True, exist_ok=True)
+        (a.out / "candidates.jsonl").write_text("", encoding="utf-8")
+        (a.out / "gen.json").write_text(json.dumps({"model": a.model, "part": a.part, "parts": a.parts, "requests": 0}), encoding="utf-8")
+        return
     a.out.mkdir(parents=True, exist_ok=True)
     jobs = [(r, k) for r in recs for k in range(a.samples)]
     t0 = time.monotonic()
@@ -84,7 +95,7 @@ def main(argv=None):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     meta = {"model": a.model, "repo": row["repo"], "file": row["file"], "revision": row["revision"],
             "sha256": row["sha256"], "arch": os.uname().machine, "server": info,
-            "protocol": "v3-kill-mutant-1", **stats, "wall_s": round(time.monotonic() - t0, 1)}
+            "part": a.part, "parts": a.parts, "protocol": "v3-kill-mutant-1", **stats, "wall_s": round(time.monotonic() - t0, 1)}
     (a.out / "gen.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"gen: done: {len(out_rows)} replies, {stats}")
     if not out_rows:

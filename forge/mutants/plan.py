@@ -7,8 +7,8 @@ Prints GITHUB_OUTPUT lines. Inputs are checked here, in a job with no
 secrets, before any is used in a shell: the target names must be keys of
 pins.json "targets", the model ids come from forge/models.json.
 
-The mutants job runs as N parallel shards (default 16, a cap of 35 minutes each; a finished
-shard is cached per flynnos sha, so only the first round on a sha pays for it).
+The mutants job runs as N parallel shards (default 24, a cap of 35 minutes each; a finished
+shard is cached per content of the crates under test, so only the first round on that code pays for it).
 `--shards N` picks N; `--shard K/N` runs the one slice K of N instead.
 """
 import argparse
@@ -25,8 +25,9 @@ from forge.scrub_redteam import fetch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PINS = HERE / "pins.json"
-DEFAULT_SHARDS = 16
-MAX_SHARDS = 16
+DEFAULT_SHARDS = 24
+MAX_SHARDS = 32
+GENERATE_LEGS = 4  # the model's replies are written by this many parallel legs (FT-1290)
 DEFAULT_CAP_MINUTES = 35
 FILE_RE = re.compile(r"crates/[a-z][a-z0-9-]*/src/[A-Za-z0-9_]+\.rs")
 
@@ -41,6 +42,12 @@ def pins():
             if not FILE_RE.fullmatch(f):
                 raise ValueError(f"bad target file {f!r} in pins.json")
     return p
+
+
+def legs_for(models):
+    """The generate matrix legs arg: every model in `models` cut into GENERATE_LEGS legs."""
+    ids = [m.strip() for m in (models or "").split(",") if m.strip()] or fetch.registry()["default_models"]
+    return ",".join(f"{m}={GENERATE_LEGS}" for m in ids)
 
 
 def shard_matrix(shards, shard):
@@ -80,7 +87,7 @@ def check(targets, models, count, samples, shard, shards="", cap=""):
     if not re.fullmatch(r"\d{1,2}", cap) or not 1 <= int(cap) <= 85:
         problems.append("cap must be 1..85 minutes")
     try:
-        matrix = fetch.plan(models)
+        matrix = fetch.plan(models, legs_for(models))
     except SystemExit as exc:
         problems.append(str(exc))
         matrix = None

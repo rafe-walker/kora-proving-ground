@@ -73,7 +73,9 @@ jobs:
             echo "lines must be a number from 8 to 2000" >&2
             exit 1
           fi
-          matrix="$(python3 -m forge.scrub_redteam.fetch plan --models "$IN_MODELS")"
+          # The big model takes about an hour for 300 templates on one runner; three legs of
+          # 100 each take about 22 minutes and add up to the same 300 (FT-1290).
+          matrix="$(python3 -m forge.scrub_redteam.fetch plan --models "$IN_MODELS" --legs "qwen3-coder-reap-25b-a3b=3")"
           {
             echo "lines=$IN_LINES"
             echo "matrix=$matrix"
@@ -96,7 +98,7 @@ jobs:
           ref-input: ${{ inputs.flynnos_ref }}
 
   generate:
-    name: generate (${{ matrix.model }})
+    name: generate (${{ matrix.model }} ${{ matrix.part }}/${{ matrix.parts }})
     needs: plan
     # arm64 is Neoverse-N2 every time and batches four slots well.
     runs-on: ubuntu-24.04-arm
@@ -129,16 +131,18 @@ jobs:
         env:
           MODEL: ${{ matrix.model }}
           FILE: ${{ matrix.file }}
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
           LINES: ${{ needs.plan.outputs.lines }}
         run: |
           set -euo pipefail
           python3 -m forge.scrub_redteam.generate --model "$MODEL" --server llama-bin/llama-server \
             --gguf "models/$FILE" --lines "$LINES" --benign "$(( LINES / 4 ))" \
-            --out gen-out --deadline-minutes 100
+            --part "$PART" --parts "$PARTS" --out gen-out --deadline-minutes 100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: forge-gen-${{ matrix.model }}
+          name: forge-gen-${{ matrix.model }}-${{ matrix.part }}
           path: gen-out/
           if-no-files-found: warn
           retention-days: 3

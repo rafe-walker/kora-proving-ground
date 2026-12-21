@@ -40,8 +40,9 @@ mkdisk() { # name
 mkdisk slowfill
 mkdisk sawtooth
 mkdisk ondemand
-# usable megabytes, to turn a percentage into a file size
-usable_mb() { df -m --output=size "$1" | tail -n 1 | tr -d ' '; }
+# Megabytes a disk can hold for a user: used + available, which is what the Tentacle's used_pct is a
+# percentage of (an ext4 disk keeps 5% back for root, so df "size" would read about 5 points low).
+usable_mb() { df -m --output=used,avail "$1" | tail -n 1 | awk '{print $1 + $2}'; }
 slow_total=$(usable_mb /mnt/pg-slowfill)
 saw_total=$(usable_mb /mnt/pg-sawtooth)
 fill_to() { # mount total percent file
@@ -49,6 +50,10 @@ fill_to() { # mount total percent file
   # fallocate grows the file in place (dd would truncate first and the disk would dip)
   fallocate -l "${want}M" "$1/$4" 2>/dev/null || true
 }
+
+# Both disks start at 35% so the slow fill is one straight line with no step at the start.
+fill_to /mnt/pg-slowfill "$slow_total" 35 fill.bin
+fill_to /mnt/pg-sawtooth "$saw_total" 35 saw.bin
 
 # A stand-in for the Tentacle's own service, restarted by the "update" piece of work.
 systemd-run --quiet --unit pg-standin sleep infinity
@@ -86,16 +91,16 @@ while :; do
   # slow fill: every 2 minutes, set the usage on the straight line from 40% to 92%
   if [[ $m -ge $fill_start && $m -le $fill_end && $((m % 2)) -eq 0 && $m -ne $last_fill ]]; then
     last_fill=$m
-    pct=$((35 + 53 * (m - fill_start) / (fill_end - fill_start)))
+    pct=$((35 + 53 * (m - fill_start) / (fill_end - fill_start)))   # ends at 88%, still under the 95% line
     fill_to /mnt/pg-slowfill "$slow_total" "$pct" fill.bin
     mark fill slowfill "\"minute\":$m,\"percent\":$pct"
   fi
-  # sawtooth: ramp for 8 minutes of every 10 (40% to 85%), then empty it
+  # sawtooth: ramp for 8 minutes of every 10 (35% to 85%), then empty it
   if [[ $m -ne $last_saw && $m -ge 1 ]]; then
     last_saw=$m
     phase=$((m % 10))
     if [[ $phase -le 8 ]]; then
-      pct=$((40 + 45 * phase / 8))
+      pct=$((35 + 50 * phase / 8))
       fill_to /mnt/pg-sawtooth "$saw_total" "$pct" saw.bin
     else
       rm -f /mnt/pg-sawtooth/saw.bin

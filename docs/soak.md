@@ -7,8 +7,8 @@ Nothing is broken on purpose. It answers four questions the fault scenarios cann
 |---|---|---|
 | Does a quiet machine stay quiet? | nothing happens | any plan after the 10-minute warm-up that is not about our own work or the two disks is a false alarm |
 | Does our own work stay quiet? | every 15 minutes from minute 15, one piece in turn: apt install and remove, a one-off job that finishes, a stand-in for the Tentacle's own update (a service restart), a drive unmounted on purpose for 20 s | a plan inside a piece's window (start to end + 120 s) is that piece's false alarm |
-| Is a slow fill reported? | `/mnt/pg-slowfill` climbs on a straight line from 35% to about 88% | a `disk_filling_trend` plan about it is caught; sampled with no plan is missed; never sampled is unseen |
-| Is a sawtooth left alone? | `/mnt/pg-sawtooth` ramps 40% to 85% and is emptied every 10 minutes | any `disk_filling_trend` plan about it is a false alarm |
+| Is a slow fill reported? | `/mnt/pg-slowfill` climbs on a straight line from 35% to 88% (as the Tentacle measures it, so it never reaches the 95% line) | a `disk_filling_trend` plan about it is caught; sampled with no plan is missed; never sampled is unseen |
+| Is a sawtooth left alone? | `/mnt/pg-sawtooth` ramps 35% to 85% and is emptied every 10 minutes | any `disk_filling_trend` plan about it is a false alarm |
 
 Rules, never loosened to look good: plans about the runner's own failing units (`forge/runner_noise.json`) and
 `new_template` findings are counted apart; plans before the warm-up ends are start-up plans; a plan about
@@ -31,7 +31,7 @@ died, had_to_be_killed), `startup_plans`, `startup_playbooks`, `runner_noise_pla
 
 ## Limits worth knowing
 
-- The Tentacle's trend needs 6 points ten minutes apart, so a soak under about 60 minutes cannot catch the fill.
+- The Tentacle's trend needs 6 points ten minutes apart, so the fill needs at least an hour of ramp: the default 130 minutes gives it 100. A trial of 70 minutes cannot catch it and says missed.
 - Disk percentages come from `df` on loop-mounted images of 300 MB; the Tentacle's `metrics` collector samples every 60 s.
 - Own work is a stand-in: the update is a restart of a stand-in service, not the real self-update.
 - A GitHub runner is not a quiet machine in every way: some background units fail on their own (runner noise).

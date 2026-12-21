@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
-      MINUTES: ${{ inputs.minutes || (github.event_name == 'push' && '70') || '130' }}
+      MINUTES: ${{ inputs.minutes || (github.event_name == 'push' && '120') || '130' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +46,7 @@ jobs:
         with:
           pins: forge/pins.json
           job: soak
-          ref-input: ${{ inputs.flynnos_ref }}
+          ref-input: ${{ inputs.flynnos_ref || (github.event_name == 'push' && '75228b5e335d8df28d620fb6e0b9a08145f23590') || '' }}
       - name: Check minutes
         run: |
           [[ $MINUTES =~ ^[0-9]{2,3}$ && $MINUTES -ge 60 && $MINUTES -le 300 ]] || { echo "minutes must be 60 to 300" >&2; exit 1; }

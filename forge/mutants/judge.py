@@ -18,6 +18,7 @@ import argparse
 import json
 import math
 import os
+import hashlib
 import re
 import shutil
 import subprocess
@@ -131,8 +132,12 @@ def board_md(board):
     if ms:
         out += [f"cargo-mutants: {ms.get('total', '?')} mutants tried, {ms.get('missed', '?')} survived the current tests, "
                 f"{ms.get('picked', '?')} picked for the models.", ""]
+    lo, hi = wilson(t["killed_tasks"], t["tasks"])
     out += [f"**{t['killed_tasks']} of {t['tasks']} picked mutants now have a killing test** "
-            f"({t['accepted_replies']} of {t['replies']} replies accepted).", ""]
+            f"({t['accepted_replies']} of {t['replies']} replies accepted). Killed rate {pct(t['killed_tasks'] / max(t['tasks'], 1))} "
+            f"(95% interval {pct(lo)} to {pct(hi)}, n={t['tasks']}). "
+            + (f"Seeds are fixed per case: the same code and picks give the same number. Picked set `{board.get('task_set', '?')}`."
+               if board.get("fixed_seeds") else "Seeds are fresh each round, so this number moves by chance."), ""]
     out += ["| model | replies | extracted | scanned | accepted | accepted rate (95% interval) |",
             "| --- | --- | --- | --- | --- | --- |"]
     for m, r in board["models"].items():
@@ -269,12 +274,17 @@ def main(argv=None):
         ms = json.loads(Path(a.merge_summary).read_text(encoding="utf-8"))
         shard_problems = [{"shard": s["shard"], "status": s["status"]} for s in ms.get("shards", [])
                           if s.get("status") not in ("ok", "partial")]
-    board = {"shard_problems": shard_problems, "run_id": a.run_id, "flynnos_commit": a.flynnos_commit, "smoke_commit": a.smoke_commit,
+    # FT-1327: the same sha and mutant set must give the same picks; a different fingerprint on one sha
+    # says the set moved (a partial or failed shard, a timeout), which is the first thing to look at.
+    task_set = hashlib.sha256("\n".join(sorted(r["key"] for r in rows)).encode("utf-8")).hexdigest()[:12]
+    gens = [json.loads(Path(p).read_text(encoding="utf-8")) for p in a.gen_meta]
+    board = {"fixed_seeds": bool(gens) and all(g.get("fixed_seeds") for g in gens), "task_set": task_set,
+             "shard_problems": shard_problems, "run_id": a.run_id, "flynnos_commit": a.flynnos_commit, "smoke_commit": a.smoke_commit,
              "files": [x for x in a.files.split(",") if x], "mutants": summary, "models": models, "stages": stages,
              "rows": rows, "patch": patch,
              "totals": {"tasks": len(recs), "killed_tasks": len(first), "replies": len(verdicts),
                         "accepted_replies": sum(1 for v in verdicts if v["accepted"])},
-             "gen": [json.loads(Path(p).read_text(encoding="utf-8")) for p in a.gen_meta]}
+             "gen": gens}
     (out / "board.json").write_text(json.dumps(board, indent=1), encoding="utf-8")
     (out / "board.md").write_text(board_md(board), encoding="utf-8")
     print(board_md(board))

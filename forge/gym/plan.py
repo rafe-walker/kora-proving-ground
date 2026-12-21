@@ -21,7 +21,7 @@ def main(argv=None):
     ap.add_argument("--cases", default="")
     ap.add_argument("--sequences", default="3", help="sequences asked of each model per case")
     ap.add_argument("--trials", default="1", help="fresh-VM trials per sequence")
-    ap.add_argument("--max-trials", default="12")
+    ap.add_argument("--max-trials", default="24")
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
     try:

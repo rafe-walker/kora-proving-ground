@@ -57,10 +57,24 @@ def aggregate(vet, results):
     return cases
 
 
+def trial_totals(cases):
+    """(fixed, tried) over the model's sequences for trusted cases: a refused sequence is a failed trial (FT-1327)."""
+    won = tried = 0
+    for c in cases.values():
+        if c["trusted"]:
+            won += sum(s["fixed"] for s in c["seqs"] if s["kind"] == "model")
+            tried += sum(s["trials"] for s in c["seqs"] if s["kind"] == "model") + c["refused"]
+    return won, tried
+
+
 def board_md(board):
+    won, tried = trial_totals(board["cases"])
+    lo, hi = wilson(won, tried)
     out = ["# Forge job F: repair gym", "",
            f"Run {board['run_id']}. Allowlist: tentacle-act at `{board['flynnos_commit'][:12]}`. "
-           "Every trial ran on a fresh runner VM; the case's own health check decided.", ""]
+           "Every trial ran on a fresh runner VM; the case's own health check decided.", "",
+           f"**{won} of {tried} model trials fixed their case** ({pct(won / tried) if tried else '-'}; 95% interval {pct(lo)} to {pct(hi)}, n={tried}). "
+           "A refused sequence counts as a failed trial; untrusted cases are left out.", ""]
     for name, c in board["cases"].items():
         out += [f"## {name}", "",
                 f"Case trusted: **{'yes' if c['trusted'] else 'NO (a control did not behave; read the sequences with care)'}**. "

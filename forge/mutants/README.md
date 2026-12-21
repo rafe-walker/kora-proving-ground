@@ -39,6 +39,15 @@ each survivor, and a program with no model in it decides.
    Flynn creates). Without it, one issue here labelled `forge` carries the board
    and the patch instead.
 
+**Fixed seeds (FT-1327).** The mutants (cargo-mutants is deterministic, finished shards are cached) and the
+picks (`pick.py`) are the same for one flynnos sha, so the only thing that could move `killed_rate` was the
+model's sampling. Replies now use a fixed seed per task (`case_seed`: the task id, not its place in the list
+and not the round), the llama.cpp slot starts cold (`cache_prompt: false`), and the job runs once per sha
+(`fixed` in `forge/round.py`). `board.json` carries `fixed_seeds` and `task_set` (a fingerprint of the picked
+mutants). A hand run with `explore` asks with fresh seeds to look for new killing tests; the digest does not
+compare such a run with fixed-seed rounds. Cost: one sha, one draw of the model, so new killing tests appear
+when the sha (or the pick) changes, not on every round.
+
 Targets (`pins.json`): `scrub`, `drain`, `planner`, `order_gate` (wire.rs,
 allow.rs) and `signature` (verify.rs, nonce.rs). The `tentacle` crate itself is
 not a target yet (Linux-only collectors need the machine).

@@ -1,7 +1,7 @@
 """Stage one of the judge for job F: only allowed actions go on to a VM.
 
     python3 -m forge.gym.vet --proposals gen/*/proposals.jsonl --filter forge-gym-allow \
-        --cases crash-loop,... --max-trials 12 --trials 1 --out vet-out
+        --cases crash-loop,... --max-trials 24 --trials 1 --out vet-out
 
 Every sequence (the models', plus two controls per case: `none`, which must
 leave the case broken, and `ref`, a known fix) goes through tentacle-act's
@@ -63,8 +63,18 @@ def build(cases, names, proposals, check, trials, max_trials):
                 rec["refused"] = r.get("error", "not checked")
         records.append(rec)
     runnable = [r for r in records if r["allowed"]]
-    # controls first, then models' sequences, up to the cap
-    runnable.sort(key=lambda r: (r["kind"] == "model", r["sid"]))
+    # Controls first, then the models' sequences, up to the cap. The cases take turns (FT-1327): sorted by
+    # name alone, the first case used the whole cap and the others were never run, so a case could not score.
+    controls = sorted((r for r in runnable if r["kind"] != "model"), key=lambda r: r["sid"])
+    per_case = {}
+    for r in sorted((r for r in runnable if r["kind"] == "model"), key=lambda r: r["sid"]):
+        per_case.setdefault(r["case"], []).append(r)
+    turns = []
+    while any(per_case.values()):
+        for c in sorted(per_case):
+            if per_case[c]:
+                turns.append(per_case[c].pop(0))
+    runnable = controls + turns
     include = []
     for r in runnable:
         for t in range(1, trials + 1):
@@ -79,7 +89,7 @@ def main(argv=None):
     ap.add_argument("--filter", required=True)
     ap.add_argument("--cases", required=True)
     ap.add_argument("--trials", type=int, default=1)
-    ap.add_argument("--max-trials", type=int, default=12)
+    ap.add_argument("--max-trials", type=int, default=24)
     ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
     cases = G.load()

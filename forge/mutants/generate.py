@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -19,7 +20,13 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from forge.scrub_redteam import fetch  # noqa: E402
-from forge.scrub_redteam.generate import Server, ask  # noqa: E402
+from forge.scrub_redteam.generate import Server, ask, fixed_seeds  # noqa: E402
+
+
+def case_seed(task_id, k):
+    """The sampler seed of reply k for one task: fixed per case (not per place in the list, not per round), so a
+    task asked again on the same code gets the same replies and killed_rate is the same every time (FT-1327)."""
+    return 7000 + 8 * (zlib.crc32(str(task_id).encode("utf-8")) % 100000) + k
 
 
 def load_prompts(smoke):
@@ -71,7 +78,7 @@ def main(argv=None):
             if k == 0:
                 sampler["temperature"] = 0.0
             try:
-                text, toks = ask(srv.base, msgs, sampler, row["n_predict"], 7000 + k)
+                text, toks = ask(srv.base, msgs, sampler, row["n_predict"], case_seed(rec["id"], k))
                 return job, text, toks, None
             except Exception as exc:  # noqa: BLE001 (one failed request must not end the run)
                 return job, None, 0, str(exc)[:200]
@@ -95,7 +102,7 @@ def main(argv=None):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     meta = {"model": a.model, "repo": row["repo"], "file": row["file"], "revision": row["revision"],
             "sha256": row["sha256"], "arch": os.uname().machine, "server": info,
-            "part": a.part, "parts": a.parts, "protocol": "v3-kill-mutant-1", **stats, "wall_s": round(time.monotonic() - t0, 1)}
+            "part": a.part, "parts": a.parts, "protocol": "v3-kill-mutant-1", "fixed_seeds": fixed_seeds(), **stats, "wall_s": round(time.monotonic() - t0, 1)}
     (a.out / "gen.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     print(f"gen: done: {len(out_rows)} replies, {stats}")
     if not out_rows:

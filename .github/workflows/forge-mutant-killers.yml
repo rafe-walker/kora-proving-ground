@@ -1,5 +1,5 @@
 name: forge-mutant-killers
-run-name: ${{ inputs.round_id && format('forge-mutant-killers [{0}]', inputs.round_id) || 'forge-mutant-killers' }}
+run-name: ${{ inputs.round_id && format('forge-mutant-killers [{0}]{1}', inputs.round_id, inputs.fixed_key && format(' [key {0}]', inputs.fixed_key) || '') || 'forge-mutant-killers' }}
 
 # Forge job B: tests for the mutants kora-core and tentacle-act still let live.
 # Propose, then prove: cargo-mutants plants small bugs in the safety code and
@@ -20,6 +20,15 @@ on:
         description: "Set by forge-round: this round's fresh seed, mixed into every model sampler seed (empty: none)"
         required: false
         default: ""
+      fixed_key:
+        description: "Set by forge-round: what this fixed job's result depends on (flynnos sha and kp commit); it is in the run name so the next round can see it was done"
+        required: false
+        default: ""
+      explore:
+        description: "Hand run only: ask the model with fresh round seeds (new killing tests, but a killed_rate that moves by chance). Empty or false: fixed seeds per case"
+        required: false
+        type: boolean
+        default: false
       flynnos_ref:
         description: "flynnos branch, tag or full sha to test (empty: the sha in pins.json; forge-round passes the sha of the head of main)"
         required: false
@@ -60,10 +69,14 @@ on:
 
 permissions: {}
 
-# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed.
+# This round's seed: forge.scrub_redteam.generate.ask adds it to every sampler seed, except when the
+# seeds are fixed. The picked mutants are the same for one flynnos sha (cargo-mutants is deterministic and
+# its finished shards are cached), so with a fixed seed per case killed_rate is the same every time and
+# the job runs once per sha like the other fixed jobs (FT-1327). `explore` turns the fixed seeds off.
 env:
   FORGE_ROUND_SEED: ${{ inputs.round_seed }}
   FORGE_ROUND_ID: ${{ inputs.round_id }}
+  FORGE_FIXED_SEEDS: ${{ inputs.explore && '0' || '1' }}
 
 concurrency:
   group: forge-mutant-killers

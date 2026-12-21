@@ -19,7 +19,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--models", default="qwen35-4b")
     ap.add_argument("--specs", default="", help="spec ids, comma separated (empty: all)")
-    ap.add_argument("--proposals", default="3", help="asks per spec and model")
+    ap.add_argument("--proposals", default="8", help="asks per spec and model")
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
     try:

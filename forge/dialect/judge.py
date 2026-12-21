@@ -84,7 +84,7 @@ def board_md(board):
     out = ["# Forge job D: dialect fuzzing", "",
            f"Run {board['run_id']}. Kora: kora-core `{board['flynnos_commit'][:12]}`. Models: {', '.join(board['models'])}.", "",
            f"{s['scored']} rewrites scored ({s['candidates']} proposed, {s['gated_out']} dropped by the fidelity gate). "
-           f"Overall robustness **{pct(board['overall'])}**.", "",
+           f"Overall robustness **{pct(board['overall'])}** ({pct(board['overall_lo'])} to {pct(board['overall_hi'])} at 95%, n={s['scored']}).", "",
            "| playbook | rewrites | still detected | robustness (95% interval) | weakest style |",
            "| --- | --- | --- | --- | --- |"]
     for pb, r in sorted(board["playbooks"].items(), key=lambda kv: kv[1]["score"]):
@@ -124,7 +124,8 @@ def main(argv=None):
                    "lo": lo, "hi": hi, "weakest": weakest, "misses": r["misses"]}
         hit += r["hit"]
         n += r["n"]
-    board = {"run_id": a.run_id, "flynnos_commit": a.flynnos_commit, "stats": stats, "playbooks": pbs,
+    olo, ohi = wilson(hit, n)
+    board = {"overall_lo": olo, "overall_hi": ohi, "run_id": a.run_id, "flynnos_commit": a.flynnos_commit, "stats": stats, "playbooks": pbs,
              "overall": hit / max(n, 1), "models": sorted({r["model"] for r in replies}),
              "gen": [json.loads(Path(p).read_text(encoding="utf-8")) for p in a.gen_meta]}
     a.out.mkdir(parents=True, exist_ok=True)

@@ -222,8 +222,8 @@ class NoDataAndFlakyTests(unittest.TestCase):
 
     def test_a_metric_moving_both_ways_on_one_sha_is_flaky(self):
         state = D.empty_state()
-        for i, c in enumerate([0, 5, 0, 5]):
-            self.add(state, i, TM.classify({"n": 10, "correct": c}))
+        for i, c in enumerate([0, 50, 0, 50]):  # a hundred trials a round: 0 and 50 are far outside each other's interval
+            self.add(state, i, TM.classify({"n": 100, "correct": c}))
         f = self.keys(state)[f"{self.JOB}:flaky_metric:accuracy"]
         self.assertEqual((f["kind"], f["flaky"], f["count"]), ("flaky_metric", True, 4))
         d = D.make_digest(state, [], datetime(2026, 12, 20, 6, 0, tzinfo=timezone.utc))

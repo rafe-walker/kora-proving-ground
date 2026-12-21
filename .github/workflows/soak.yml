@@ -1,0 +1,103 @@
+name: soak
+
+# FT-1379 step 2. The real Tentacle on one quiet GitHub runner for a couple of hours, with our own
+# routine work going on around it (apt, a finished one-off job, a stand-in for the Tentacle's own update,
+# a drive unmounted on purpose) and two disks that change slowly (a straight fill that must be reported,
+# a sawtooth that must not). harness/soak.sh runs it, forge/soak_score.py scores it, the artifact
+# soak-score holds soak-score.json (format: docs/soak.md) for the daily import into FlynnOS.
+# It runs next to the other Forge jobs and changes none of them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Length of the soak in minutes (60 to 300)"
+        required: false
+        default: "130"
+      flynnos_ref:
+        description: "flynnos branch, tag or full sha to test (empty: the sha in forge/pins.json)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "41 9 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      MINUTES: ${{ inputs.minutes || '130' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/pins.json
+          job: soak
+          ref-input: ${{ inputs.flynnos_ref }}
+      - name: Check minutes
+        run: |
+          [[ $MINUTES =~ ^[0-9]{2,3}$ && $MINUTES -ge 60 && $MINUTES -le 300 ]] || { echo "minutes must be 60 to 300" >&2; exit 1; }
+      - name: Check out flynnos at the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.ref.outputs.flynnos_repo }}
+          ref: ${{ steps.ref.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+      - name: Install the toolchain
+        env:
+          RUST: ${{ steps.ref.outputs.rust }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: flynnos-src
+          shared-key: scenarios-tentacle-x86_64
+          cache-on-failure: true
+      - name: Build the Tentacle
+        run: |
+          set -euo pipefail
+          cd flynnos-src
+          cargo build --release --locked -p tentacle --bin tentacle
+          cp target/release/tentacle "$RUNNER_TEMP/tentacle"
+      - name: Soak
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/soak"
+          sudo -E bash harness/soak.sh "$RUNNER_TEMP/soak" "$MINUTES" "$RUNNER_TEMP/tentacle"
+      - name: Score
+        if: ${{ !cancelled() }}
+        env:
+          SHA: ${{ steps.ref.outputs.flynnos_commit }}
+        run: |
+          sudo chown -R "$USER" "$RUNNER_TEMP/soak" || true
+          python3 -m forge.soak_score --in "$RUNNER_TEMP/soak" --out "$RUNNER_TEMP/soak-out" --flynnos-sha "$SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: soak-score
+          path: ${{ runner.temp }}/soak-out/
+          retention-days: 30
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: soak-bundle
+          path: |
+            ${{ runner.temp }}/soak/tentacle.jsonl
+            ${{ runner.temp }}/soak/soak-timeline.jsonl
+            ${{ runner.temp }}/soak/extra/
+          retention-days: 7
+          if-no-files-found: warn

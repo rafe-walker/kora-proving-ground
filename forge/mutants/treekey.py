@@ -36,7 +36,9 @@ def crate_dir_of(file):
     return Path(*parts[:parts.index("src")])
 
 
-def _path_deps(manifest, root, workspace_deps):
+def _path_deps(manifest, workspace_deps):
+    """Dependency paths of one manifest as (path, relative_to_workspace_root); a `workspace = true`
+    entry's path is relative to the workspace manifest, every other one to the crate."""
     out = []
     tables = [manifest.get(t, {}) for t in DEP_TABLES]
     for target in (manifest.get("target") or {}).values():
@@ -45,12 +47,13 @@ def _path_deps(manifest, root, workspace_deps):
         for spec in table.values():
             if not isinstance(spec, dict):
                 continue
-            path = spec.get("path")
-            if path is None and spec.get("workspace"):
-                ws = workspace_deps.get(next((k for k, v in table.items() if v is spec), ""), {})
-                path = ws.get("path") if isinstance(ws, dict) else None
-            if path:
-                out.append(path)
+            if spec.get("path"):
+                out.append((spec["path"], False))
+            elif spec.get("workspace"):
+                name = next((k for k, v in table.items() if v is spec), "")
+                ws = workspace_deps.get(spec.get("package") or name, {})
+                if isinstance(ws, dict) and ws.get("path"):
+                    out.append((ws["path"], True))
     return out
 
 
@@ -72,8 +75,8 @@ def closure(src, files):
         if not mf.is_file():
             continue
         manifest = tomllib.loads(mf.read_text(encoding="utf-8"))
-        for rel in _path_deps(manifest, d, ws_deps):
-            dep = (src / d / rel).resolve()
+        for rel, from_root in _path_deps(manifest, ws_deps):
+            dep = ((src if from_root else src / d) / rel).resolve()
             try:
                 dep = dep.relative_to(src)
             except ValueError:

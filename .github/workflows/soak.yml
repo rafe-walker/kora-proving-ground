@@ -18,6 +18,9 @@ on:
         description: "flynnos branch, tag or full sha to test (empty: the sha in forge/pins.json)"
         required: false
         default: ""
+  push:
+    branches: [forge-soak]   # TEMPORARY: first trial of this branch; removed before merge
+    paths: [".github/workflows/soak.yml"]
   schedule:
     - cron: "41 9 * * *"
 
@@ -33,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     env:
-      MINUTES: ${{ inputs.minutes || '130' }}
+      MINUTES: ${{ inputs.minutes || (github.event_name == 'push' && '70') || '130' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

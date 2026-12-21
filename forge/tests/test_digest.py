@@ -162,5 +162,85 @@ class DigestTests(unittest.TestCase):
         self.assertIn("Gone:", daily)
 
 
+class NoDataBaselineTests(unittest.TestCase):
+    """A round that scored nothing keeps the last real score as the baseline (FT-1310)."""
+
+    def test_baseline_survives_a_no_data_round(self):
+        state = D.empty_state()
+        job = "forge-tiny-classifier"
+
+        def add(i, started, files):
+            note = round_note(i, started)
+            note["jobs"] = {job: {"kind": "fixed", "state": "ran", "conclusion": "success", "run_id": str(i), "minutes": 5.0}}
+            runs = {job: TM.run(str(i), SHA, files)}
+            e = D.entry_from_round(note, runs, state["last_score"], state.get("last_sha"))
+            D.add_round(state, e)
+            return e
+
+        add(1, hour(20, 1), TM.classify({"n": 113, "correct": 30}))
+        e2 = add(2, hour(20, 2), TM.classify(None))
+        self.assertNotIn("accuracy", e2["jobs"][job]["score"])
+        self.assertEqual(e2["jobs"][job]["change"], "missing")
+        self.assertEqual(state["last_score"][job]["accuracy"], 0.2655)
+        e3 = add(3, hour(20, 3), TM.classify({"n": 113, "correct": 30}))
+        self.assertEqual(e3["jobs"][job]["change"], "same")
+        self.assertEqual(state["last_sha"][job], SHA)
+
+
+class NoDataAndFlakyTests(unittest.TestCase):
+    JOB = "forge-tiny-classifier"
+
+    def add(self, state, i, files, sha=SHA, conclusion="success"):
+        note = round_note(i, hour(20, 1 + i))
+        note["jobs"] = {self.JOB: {"kind": "fixed", "state": "ran", "conclusion": conclusion, "run_id": str(i), "minutes": 5.0}}
+        run = TM.run(str(i), sha, files, conclusion)
+        D.add_round(state, D.entry_from_round(note, {self.JOB: run}, state["last_score"], state.get("last_sha")))
+
+    def keys(self, state):
+        return {f["key"]: f for f in D.summarize(state, [])[0]}
+
+    def test_no_data_for_three_rounds_is_a_find_two_are_not(self):
+        state = D.empty_state()
+        self.add(state, 0, TM.classify({"n": 10, "correct": 3}))
+        self.add(state, 1, TM.classify(None))
+        self.add(state, 2, TM.classify(None))
+        self.assertNotIn(f"{self.JOB}:no_data:streak", self.keys(state))
+        self.add(state, 3, TM.classify(None))
+        f = self.keys(state)[f"{self.JOB}:no_data:streak"]
+        self.assertEqual((f["kind"], f["count"], f["title"]), ("no_data", 3, f"{self.JOB} has scored no data for 3 rounds"))
+        d = D.make_digest(state, [], datetime(2026, 12, 20, 6, 0, tzinfo=timezone.utc))
+        self.assertTrue({j["name"]: j for j in d["jobs"]}[self.JOB]["no_data"])
+        self.assertIn("No data this round", D.render_md(d))
+        self.add(state, 4, TM.classify({"n": 10, "correct": 3}))  # data again: the find goes
+        self.assertNotIn(f"{self.JOB}:no_data:streak", self.keys(state))
+
+    def test_a_failing_job_is_not_a_no_data_job(self):
+        state = D.empty_state()
+        for i in range(4):
+            self.add(state, i, {}, conclusion="failure")
+        self.assertNotIn(f"{self.JOB}:no_data:streak", self.keys(state))
+
+    def test_a_metric_moving_both_ways_on_one_sha_is_flaky(self):
+        state = D.empty_state()
+        for i, c in enumerate([0, 5, 0, 5]):
+            self.add(state, i, TM.classify({"n": 10, "correct": c}))
+        f = self.keys(state)[f"{self.JOB}:flaky_metric:accuracy"]
+        self.assertEqual((f["kind"], f["flaky"], f["count"]), ("flaky_metric", True, 4))
+        d = D.make_digest(state, [], datetime(2026, 12, 20, 6, 0, tzinfo=timezone.utc))
+        self.assertTrue({j["name"]: j for j in d["jobs"]}[self.JOB]["flaky_metric"])
+        self.assertIn("Flaky metric", D.render_md(d))
+        self.assertFalse([k for k in self.keys(state) if ":regression:" in k])  # a drop on one sha is no regression
+
+    def test_a_one_way_move_or_a_new_sha_is_not_flaky(self):
+        state = D.empty_state()
+        for i, c in enumerate([5, 3, 1]):
+            self.add(state, i, TM.classify({"n": 10, "correct": c}))
+        self.assertNotIn(f"{self.JOB}:flaky_metric:accuracy", self.keys(state))
+        state = D.empty_state()
+        for i, (c, sha) in enumerate([(5, "a" * 40), (1, "b" * 40), (5, "c" * 40)]):
+            self.add(state, i, TM.classify({"n": 10, "correct": c}), sha)
+        self.assertNotIn(f"{self.JOB}:flaky_metric:accuracy", self.keys(state))
+
+
 if __name__ == "__main__":
     unittest.main()

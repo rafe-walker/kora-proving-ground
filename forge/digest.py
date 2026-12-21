@@ -29,6 +29,12 @@ forge-digest.json (version 2):
 * a whole round failing 3 times in a row (every job failed) is a find too, key forge-round:job_failing:rounds;
 * a job that fails or times out in 3 rounds in a row becomes a find of kind job_failing
   (one failure is shown in stats, not filed);
+* a job that succeeds but scores nothing for 3 rounds in a row is a find of kind no_data (no data is not a regression,
+  but it must not stay hidden);
+* a headline metric that moves both up and down on one flynnos sha is a find of kind flaky_metric and the job is
+  flagged flaky_metric in the digest; a drop on the same sha is never filed as a regression;
+* a cargo-mutants shard whose baseline only timed out is its own find at once (kind other, key
+  forge-mutant-killers:other:baseline-timeout-shard-N), never build_failed;
 * the Forge job failing to write results (run-failed) is not a find on its own, for that reason.
 """
 import argparse
@@ -50,6 +56,7 @@ WINDOW_HOURS = 24
 MAX_HISTORY = 48
 FLAKY_MIN_ROUNDS = 4
 STREAK = 3
+NO_DATA_STREAK = 3
 BAD = ("failure", "timed_out", "cancelled", "startup_failure", "dispatch_failed", "never_started")
 MAX_FINDS = 100
 MAX_CATCH_UP = 10
@@ -66,11 +73,13 @@ def _clip(s, n):
 
 # ------------------------------------------------------------------ one round
 
-def entry_from_round(note, runs, last_score):
+def entry_from_round(note, runs, last_score, last_sha=None):
     """One round's result, from its round.json and the loaded job results (morning.load_dir shape).
     last_score: {job: score} of the newest earlier result, for regression and change."""
     ran = {n: r for n, r in runs.items() if note["jobs"].get(n, {}).get("state") == "ran"}
-    prev = {"v": M.VERSION, "jobs": [{"name": n, "score": s} for n, s in last_score.items()], "open_keys": []}
+    last_sha = last_sha or {}
+    prev = {"v": M.VERSION, "jobs": [{"name": n, "score": s, "flynnos_sha": last_sha.get(n, "")}
+                                     for n, s in last_score.items()], "open_keys": []}
     jobs, cands, _shas, _carried, _po = M.collect(ran, prev)
     jobs_out, finds = {}, {}
     for j in jobs:
@@ -82,10 +91,12 @@ def entry_from_round(note, runs, last_score):
             continue
         jobs_out[n] = {"state": "ran", "conclusion": rj.get("conclusion") or j["conclusion"], "score": j["score"],
                        "prev_score": j["prev_score"], "change": j["change"], "run_id": j["run_id"] or rj.get("run_id"), "flynnos_sha": j["flynnos_sha"],
-                       "minutes": rj.get("minutes")}
+                       "minutes": rj.get("minutes"), "no_data": bool(j.get("no_data"))}
     for name, kind, ident, title, detail, run_id in cands:
         if ident == "run-failed":
             continue  # a failed job is counted by its conclusion; 3 in a row is a find
+        if kind == "flaky_metric":
+            continue  # judged over the whole window in flaky_metrics(), where a metric moving both ways shows
         finds.setdefault(f"{name}:{kind}:{ident}", {"job": name, "kind": kind, "title": _clip(title, 120),
                                                     "detail": _clip(detail, 240), "run_id": run_id})
     return {"round_id": note["round_id"], "run_id": str(note.get("run_id", "")), "flynnos_sha": note["flynnos_sha"],
@@ -109,7 +120,10 @@ def add_round(state, entry):
     state["history"] = [e for e in state["history"] if e["started"] >= cut][-MAX_HISTORY:]
     for n, j in entry["jobs"].items():
         if j["state"] == "ran" and j["score"]:
-            state["last_score"][n] = j["score"]
+            # merged, so a round that scored a key with no data keeps the last real value as the baseline
+            state["last_score"][n] = {**state["last_score"].get(n, {}), **j["score"]}
+            if j.get("flynnos_sha"):
+                state.setdefault("last_sha", {})[n] = j["flynnos_sha"]
     return state
 
 
@@ -144,6 +158,8 @@ def summarize(state, new_ids):
     last = hist[-1]["round_id"] if hist else ""
     state["gone"] += [{"key": k, "round_id": last} for k in gone_now]
     finds += failing_jobs(state)
+    finds += no_data_jobs(state)
+    finds += flaky_metric_finds(state)
     finds.sort(key=lambda f: (-f["count"], f["key"]))
     return finds[:MAX_FINDS], gone_now
 
@@ -183,6 +199,62 @@ def failing_jobs(state):
     return out
 
 
+def no_data_jobs(state):
+    """A job that succeeded but scored nothing (no headline number) in its last 3 ran rounds in a row.
+    Without this a job that quietly stops scoring is never surfaced: no data is not a regression."""
+    out = []
+    h = state["history"]
+    for n in M.JOBS:
+        key = M.JOBS[n][3]
+        streak, last_run = 0, None
+        for e in reversed(h):
+            j = e["jobs"].get(n, {})
+            if j.get("state") != "ran":
+                continue
+            if j.get("conclusion") in BAD or key in (j.get("score") or {}):
+                break
+            streak += 1
+            last_run = last_run or j.get("run_id")
+        if streak >= NO_DATA_STREAK:
+            rounds = [e["round_id"] for e in h if e["jobs"].get(n, {}).get("state") == "ran"]
+            out.append({"key": f"{n}:no_data:streak", "job": n, "kind": "no_data",
+                        "title": f"{n} has scored no data for {streak} rounds",
+                        "detail": f"it ran and succeeded but wrote no {key} in its last {streak} rounds; not a regression, but nothing is being measured",
+                        "run_id": last_run, "count": streak, "of": streak,
+                        "first_round": rounds[-streak], "last_round": rounds[-1], "flaky": False})
+    return out
+
+
+def flaky_metrics(state):
+    """{job: (key, sha)} for a headline metric that moved both up and down on one flynnos sha."""
+    out = {}
+    for n, spec in M.JOBS.items():
+        key = spec[3]
+        by_sha = {}
+        for e in state["history"]:
+            j = e["jobs"].get(n, {})
+            if j.get("state") == "ran" and j.get("flynnos_sha") and key in (j.get("score") or {}):
+                by_sha.setdefault(j["flynnos_sha"], []).append(j["score"][key])
+        for sha, vals in by_sha.items():
+            steps = [b - a for a, b in zip(vals, vals[1:]) if abs(b - a) > 1e-9]
+            if any(d > 0 for d in steps) and any(d < 0 for d in steps):
+                out[n] = (key, sha)
+    return out
+
+
+def flaky_metric_finds(state):
+    h = state["history"]
+    out = []
+    for n, (key, sha) in sorted(flaky_metrics(state).items()):
+        rounds = [e["round_id"] for e in h if e["jobs"].get(n, {}).get("flynnos_sha") == sha]
+        out.append({"key": f"{n}:flaky_metric:{key}", "job": n, "kind": "flaky_metric",
+                    "title": f"{n} {key} moves both ways on one flynnos sha",
+                    "detail": f"on flynnos {sha[:12]} in {len(rounds)} rounds; the code did not change, so it is noise in the metric, not a regression",
+                    "run_id": h[-1]["jobs"].get(n, {}).get("run_id"), "count": len(rounds), "of": len(rounds),
+                    "first_round": rounds[0], "last_round": rounds[-1], "flaky": True})
+    return out
+
+
 def stats(state, now):
     hist = state["history"]
     today = now.strftime("%Y-%m-%d")
@@ -199,13 +271,15 @@ def make_digest(state, new_ids, now):
     finds, gone_now = summarize(state, new_ids)
     latest = state["history"][-1]
     jobs = []
+    flaky = flaky_metrics(state)
     for n in M.JOBS:
         j = latest["jobs"].get(n)
         if not j:
             continue
         jobs.append({"name": n, "conclusion": j["conclusion"], "status": "completed" if j["state"] == "ran" else j["state"],
                      "score": j["score"], "prev_score": j.get("prev_score") or {},
-                     "change": j["change"], "run_id": j["run_id"], "flynnos_sha": j["flynnos_sha"]})
+                     "change": j["change"], "run_id": j["run_id"], "flynnos_sha": j["flynnos_sha"],
+                     "flaky_metric": n in flaky, "no_data": bool(j.get("no_data"))})
     return {"v": VERSION, "date": now.strftime("%Y-%m-%d"), "round_id": latest["round_id"],
             "rounds": list(new_ids), "flynnos_sha": latest["flynnos_sha"], "jobs": jobs, "finds": finds,
             "open_keys": sorted({f["key"] for f in finds})[:500], "gone": gone_now, "stats": stats(state, now)}
@@ -222,6 +296,12 @@ def render_md(d):
     for f in d["finds"]:
         flaky = ", flaky" if f["flaky"] else ""
         lines.append(f"- ({f['kind']}) {f['title']}. Seen in {f['count']} of {f['of']} rounds{flaky}; first in {f['first_round']}.")
+    fl = [j["name"] for j in d["jobs"] if j.get("flaky_metric")]
+    if fl:
+        lines += ["", "Flaky metric (moves both ways on one flynnos sha): " + ", ".join(fl) + "."]
+    nd = [j["name"] for j in d["jobs"] if j.get("no_data")]
+    if nd:
+        lines += ["", "No data this round (not a regression): " + ", ".join(nd) + "."]
     if d["gone"]:
         lines += ["", "Gone from the window: " + ", ".join(d["gone"]) + "."]
     return "\n".join(lines) + "\n"
@@ -340,7 +420,7 @@ def cmd_build(a):
     for note in notes:
         dest = work / f"boards-{note['round_id']}"
         download_round(note, repo, dest)
-        entry = entry_from_round(note, M.load_dir(dest), state["last_score"])
+        entry = entry_from_round(note, M.load_dir(dest), state["last_score"], state.get("last_sha"))
         add_round(state, entry)
         new_ids.append(note["round_id"])
         print(f"digest: round {note['round_id']} merged")

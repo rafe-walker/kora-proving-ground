@@ -174,6 +174,83 @@ class MorningTests(unittest.TestCase):
             self.assertTrue((Path(td) / "out" / "forge-morning.md").is_file())
 
 
+def classify(eval_=None, accepted=False):
+    b = {"lines": 404, "test_lines": 113, "accepted": accepted}
+    if eval_:
+        b["eval"] = eval_
+    return {"board.json": b}
+
+
+def gym(best_by_case):
+    return {"evidence.json": {"cases": {n: {"trusted": True, "best": b} for n, b in best_by_case.items()}}}
+
+
+class NoDataTests(unittest.TestCase):
+    """FT-1310, FT-1313: nothing scored is "no data", never a score of 0.0 and never a regression."""
+
+    def night(self, date, sha, files, prev, job="forge-tiny-classifier"):
+        return M.build(date, {job: run("1", sha, files)}, prev)
+
+    def job(self, note, name):
+        return {j["name"]: j for j in note["jobs"]}[name]
+
+    def test_a_classifier_that_trained_nothing_has_no_accuracy_and_no_regression(self):
+        n1 = self.night("2026-12-20", SHA1, classify({"n": 113, "correct": 30}), None)
+        self.assertEqual(self.job(n1, "forge-tiny-classifier")["score"]["accuracy"], 0.2655)
+        n2 = self.night("2026-12-21", SHA2, classify(None), n1)  # lesson was empty: no "eval" at all
+        j = self.job(n2, "forge-tiny-classifier")
+        self.assertNotIn("accuracy", j["score"])
+        self.assertEqual(j["change"], "missing")
+        self.assertFalse([f for f in n2["finds"] if f["kind"] == "regression"])
+        self.assertIn("No data", M.render_md(n2))
+
+    def test_a_real_zero_is_still_a_score(self):
+        n1 = self.night("2026-12-20", SHA1, classify({"n": 113, "correct": 30}), None)
+        n2 = self.night("2026-12-21", SHA2, classify({"n": 113, "correct": 0}), n1)
+        self.assertEqual(self.job(n2, "forge-tiny-classifier")["score"]["accuracy"], 0.0)
+        self.assertIn("forge-tiny-classifier:regression:accuracy", {f["key"] for f in n2["finds"]})
+
+    def test_empty_inputs_give_no_rate(self):
+        self.assertIsNone(M._rate(0, 0))
+        self.assertEqual(M._rate(0, 3), 0.0)
+        n = self.night("2026-12-21", SHA1, gym({}), None, "forge-repair-gym")  # no cases at all
+        self.assertNotIn("fixed_rate", self.job(n, "forge-repair-gym")["score"])
+        self.assertEqual(self.job(n, "forge-repair-gym")["change"], "missing")
+
+    def test_same_flynnos_sha_is_model_noise_not_a_regression(self):
+        n1 = self.night("2026-12-20", SHA1, gym({"a": ["s"], "b": None, "c": None}), None, "forge-repair-gym")
+        self.assertEqual(self.job(n1, "forge-repair-gym")["score"]["fixed_rate"], 0.3333)
+        n2 = self.night("2026-12-21", SHA1, gym({"a": None, "b": None, "c": None}), n1, "forge-repair-gym")
+        j = self.job(n2, "forge-repair-gym")
+        self.assertEqual((j["change"], j["score"]["fixed_rate"], j.get("flaky_metric")), ("worse", 0.0, True))
+        self.assertFalse([f for f in n2["finds"] if f["kind"] == "regression"])
+        # never dropped silently: filed once as a flaky metric, and named in the note
+        flaky = [f for f in n2["finds"] if f["kind"] == "flaky_metric"]
+        self.assertEqual([f["key"] for f in flaky], ["forge-repair-gym:flaky_metric:fixed_rate"])
+        self.assertIn("Flaky metric", M.render_md(n2))
+        n2b = self.night("2026-12-22", SHA1, gym({"a": None, "b": None, "c": None}), n2, "forge-repair-gym")
+        self.assertFalse([f for f in n2b["finds"] if f["kind"] == "flaky_metric"])  # deduped: it is in open_keys
+        n3 = self.night("2026-12-22", SHA2, gym({"a": None, "b": None, "c": None}), n1, "forge-repair-gym")
+        self.assertIn("forge-repair-gym:regression:fixed_rate", {f["key"] for f in n3["finds"]})  # new code: reported
+
+
+class ShardAndNoDataTests(unittest.TestCase):
+    def test_a_baseline_timeout_shard_is_its_own_find_at_once(self):
+        board = mutants(6, [])
+        board["board.json"]["shard_problems"] = [{"shard": 14, "status": "baseline_timeout"}, {"shard": 3, "status": "failed"}]
+        n = M.build("2026-12-21", {"forge-mutant-killers": run("1", SHA1, board)}, None)
+        by = {f["key"]: f for f in n["finds"]}
+        f = by["forge-mutant-killers:other:baseline-timeout-shard-14"]
+        self.assertEqual(f["title"], "baseline timed out on shard 14")
+        self.assertNotIn("forge-mutant-killers:build_failed:build", by)
+        self.assertEqual(len([k for k in by if "baseline-timeout" in k]), 1)  # only baseline_timeout shards
+
+    def test_a_succeeded_job_with_no_score_is_marked_no_data(self):
+        n = M.build("2026-12-21", {"forge-tiny-classifier": run("1", SHA1, classify(None))}, None)
+        j = {x["name"]: x for x in n["jobs"]}["forge-tiny-classifier"]
+        self.assertTrue(j["no_data"])
+
+
 class FlynnosRefTests(unittest.TestCase):
     PIN = "a" * 40
     HEAD = "b" * 40

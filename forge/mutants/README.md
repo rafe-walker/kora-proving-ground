@@ -16,7 +16,9 @@ each survivor, and a program with no model in it decides.
    (mutants keyed by content, duplicates kept once, a survivor wins a
    disagreement) and reports tested, caught, missed, timeouts, unviable and the
    shards partial or failed. A shard whose baseline fails (exit 4) makes the run
-   `build_failed`. The smoke repo's `extract_tasks.py` (checked out at its
+   `build_failed`, unless the baseline only timed out (`baseline.py` reads the
+   log): that shard is run again with a 300 s limit, and if it times out again it
+   fails as `baseline_timeout`, which is a Forge problem and never `build_failed`. The smoke repo's `extract_tasks.py` (checked out at its
    pinned commit, not copied) turns each survivor into a task record;
    `pick.py` keeps the fair ones (pure code, short function, one per line) and
    spreads them over the files.

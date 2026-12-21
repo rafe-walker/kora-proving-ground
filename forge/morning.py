@@ -23,7 +23,7 @@ from collections import Counter
 from pathlib import Path
 
 VERSION = 1
-KINDS = ("leak", "miss", "survivor", "regression", "build_failed", "other")
+KINDS = ("leak", "miss", "survivor", "regression", "build_failed", "flaky_metric", "other")
 MAX_FINDS_PER_JOB = 20
 
 
@@ -32,7 +32,14 @@ MAX_FINDS_PER_JOB = 20
 # numbers. Reject lists and model noise are not finds; real, countable problems are.
 
 def _rate(a, b):
-    return round(a / b, 4) if b else 0.0
+    """a / b, or None when nothing was scored (b is 0). None is "no data", never a score of 0:
+    a job that scored nothing must not look like one that scored everything wrong."""
+    return round(a / b, 4) if b else None
+
+
+def _scored(score):
+    """The score without its no-data (None) entries, so a missing input never reads as 0.0."""
+    return {k: v for k, v in score.items() if v is not None}
 
 
 def _scrub(files):
@@ -86,6 +93,11 @@ def _mutants(files):
             ident = r.get("key") or str(r["where"]).rsplit(":", 1)[0]
             finds.append(("survivor", ident, f"mutant at {r['where']} survives the tests",
                           "no generated test killed it"))
+    # a shard whose baseline only timed out is a Forge problem, shown at once and never as build_failed
+    for sp in files["board.json"].get("shard_problems", []):
+        if sp.get("status") == "baseline_timeout":
+            finds.append(("other", f"baseline-timeout-shard-{sp.get('shard')}", f"baseline timed out on shard {sp.get('shard')}",
+                          "the unmutated tests ran out of time even on the longer rerun; this is not a flynnos build failure"))
     return score, finds
 
 
@@ -121,7 +133,8 @@ def _rules(files):
 def _classify(files):
     b = files["board.json"]
     ev = b.get("eval")
-    score = {"accuracy": _rate(ev["correct"], ev["n"]) if ev else 0.0, "accepted": int(bool(b.get("accepted")))}
+    # no "eval" means nothing was trained or scored (the teacher's lesson was empty): no accuracy at all
+    score = {"accuracy": _rate(ev["correct"], ev["n"]) if ev else None, "accepted": int(bool(b.get("accepted")))}
     return score, []
 
 
@@ -195,6 +208,7 @@ def collect(runs, prev):
         elif run and want[0] in files:
             try:
                 score, found = JOBS[name][1](files)
+                score = _scored(score)
                 sha = sha or files[want[0]].get("flynnos_sha") or files[want[0]].get("flynnos_commit") or ""
             except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError):
                 score, found, bad = {}, [], True
@@ -211,7 +225,15 @@ def collect(runs, prev):
         prev_score = pj.get("score") or {}
         change = _change(name, score, prev_score) if not (bf and not score) else "missing"
         tol = JOBS[name][5]
-        if change == "worse" and tol is not None:
+        # the same flynnos sha as last time: its code and tests did not change, only the model's
+        # draw (every round has a fresh seed), so a drop is not a flynnos regression. It is never
+        # dropped silently: the metric is filed once as a flaky metric (kind flaky_metric, deduped by key).
+        same_code = bool(sha) and pj.get("flynnos_sha") == sha
+        if change in ("worse", "better") and tol is not None and same_code:
+            key = JOBS[name][3]
+            cands.append((name, "flaky_metric", key, f"{name} {key} moved from {prev_score[key]} to {score[key]} on the same flynnos sha",
+                          f"flynnos {sha[:12]} did not change, so the metric is noisy; it is not a regression", run_id))
+        if change == "worse" and tol is not None and not same_code:
             key, hi = JOBS[name][3], JOBS[name][4]
             drop = abs(score[key] - prev_score[key])
             if drop > tol:
@@ -224,6 +246,11 @@ def collect(runs, prev):
         jobs.append({"name": name, "conclusion": (run or {}).get("conclusion") or ("none" if not run else "running"),
                      "status": (run or {}).get("status") or "none", "score": score, "prev_score": prev_score,
                      "change": change, "run_id": run_id, "flynnos_sha": sha})
+        if change in ("worse", "better") and tol is not None and same_code:
+            jobs[-1]["flaky_metric"] = True
+        # it ran and succeeded but scored nothing: "no data"; the digest files it after 3 rounds in a row
+        if run and not bf and JOBS[name][3] not in score and run.get("conclusion") == "success":
+            jobs[-1]["no_data"] = True
     return jobs, cands, shas, carried, prev_open
 
 
@@ -248,7 +275,7 @@ def build(date, runs, prev):
 
 
 def render_md(note):
-    word = {"better": "better", "worse": "worse", "same": "same", "new": "first night", "missing": "no result"}
+    word = {"better": "better", "worse": "worse", "same": "same", "new": "first night", "missing": "no data"}
     lines = [f"# Forge morning note, {note['date']}", ""]
     lines.append(f"flynnos tested: `{note['flynnos_sha'] or 'unknown'}`.")
     lines.append("")
@@ -263,9 +290,12 @@ def render_md(note):
         js = [j for j in note["jobs"] if j["change"] == ch]
         if js:
             lines.append(f"{label}: " + ", ".join(j["name"] for j in js) + ".")
+    flaky = [j["name"] for j in note["jobs"] if j.get("flaky_metric")]
+    if flaky:
+        lines.append("Flaky metric (moved on the same flynnos sha, so not a regression): " + ", ".join(flaky) + ".")
     miss = [j["name"] for j in note["jobs"] if j["change"] == "missing"]
     if miss:
-        lines.append("No result: " + ", ".join(miss) + ".")
+        lines.append("No data (nothing was scored, so not a regression): " + ", ".join(miss) + ".")
     lines += ["", "| job | run | score | against last night |", "| --- | --- | --- | --- |"]
     for j in note["jobs"]:
         key = JOBS[j["name"]][3]

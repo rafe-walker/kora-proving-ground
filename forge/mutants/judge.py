@@ -163,6 +163,7 @@ def main(argv=None):
     ap.add_argument("--work", required=True)
     ap.add_argument("--target-dir", required=True)
     ap.add_argument("--mutants-summary", default=None)
+    ap.add_argument("--merge-summary", default=None, help="merge-summary.json: shards that failed are named on the board")
     ap.add_argument("--files", default="")
     ap.add_argument("--flynnos-commit", default="")
     ap.add_argument("--run-id", default="local")
@@ -263,7 +264,12 @@ def main(argv=None):
     summary = {}
     if a.mutants_summary and Path(a.mutants_summary).is_file():
         summary = json.loads(Path(a.mutants_summary).read_text(encoding="utf-8"))
-    board = {"run_id": a.run_id, "flynnos_commit": a.flynnos_commit, "smoke_commit": a.smoke_commit,
+    shard_problems = []
+    if a.merge_summary and Path(a.merge_summary).is_file():
+        ms = json.loads(Path(a.merge_summary).read_text(encoding="utf-8"))
+        shard_problems = [{"shard": s["shard"], "status": s["status"]} for s in ms.get("shards", [])
+                          if s.get("status") not in ("ok", "partial")]
+    board = {"shard_problems": shard_problems, "run_id": a.run_id, "flynnos_commit": a.flynnos_commit, "smoke_commit": a.smoke_commit,
              "files": [x for x in a.files.split(",") if x], "mutants": summary, "models": models, "stages": stages,
              "rows": rows, "patch": patch,
              "totals": {"tasks": len(recs), "killed_tasks": len(first), "replies": len(verdicts),

@@ -258,6 +258,35 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(note["jobs"], {})
         self.assertEqual(note["trigger"], "chain")
 
+    def test_skip_writes_skipped_true_to_github_output_as_the_digest_condition_reads_it(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            out_file = Path(d) / "github_output"
+            with unittest.mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out_file), "GITHUB_STEP_SUMMARY": ""}):
+                RD.skip_round(str(Path(d) / "round-out"), "backstop", "skipped: kill switch")
+            lines = out_file.read_text(encoding="utf-8").splitlines()
+        # forge-round.yml: round job `outputs.skipped: steps.run.outputs.skipped`; digest runs unless it is 'true'
+        self.assertIn("skipped=true", lines)
+
+    def test_prev_round_skips_a_skipped_note_and_returns_the_older_real_one(self):
+        import json
+        import tempfile
+        real = {"round_id": "r-real", "flynnos_sha": "a" * 40, "fail_streak": 2}
+        skipped = {"skipped": "skipped: kill switch", "jobs": {}, "fail_streak": 0}
+        notes = {"30": skipped, "20": real, "10": {"round_id": "r-older"}}
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"RUNNER_TEMP": d}):
+            gh = RD.Gh("owner/repo")
+            gh.list_runs = lambda **kw: [{"databaseId": int(i)} for i in notes]
+
+            def fake_gh(args, check=True):
+                dest = Path(args[args.index("-D") + 1])
+                dest.mkdir(parents=True, exist_ok=True)
+                (dest / "round.json").write_text(json.dumps(notes[args[2]]), encoding="utf-8")
+                return ""
+            gh._gh = fake_gh
+            self.assertEqual(gh.prev_round(), real)
+            self.assertEqual(gh.prev_round("20"), {"round_id": "r-older"})
+
     def test_no_double_dispatch(self):
         self.assertFalse(RD.next_decision("", [{"databaseId": 7}])[0])
 

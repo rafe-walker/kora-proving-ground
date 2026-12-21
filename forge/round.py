@@ -12,8 +12,9 @@ Kill switch timing (FT-1255): GitHub fixes the `vars` context when a run is CREA
 starts. So a variable set while a round is running is not seen by that run's own jobs (its `next` job
 still dispatches another round). That new round is created after the switch, so it sees `off`. The `run`
 command checks the switch first thing: a `chain` or `backstop` round that sees `off` skips its work and writes a
-"skipped: kill switch" note, and `next` then does not dispatch. At most one extra round starts after the
-switch is set, and it does no work. A `manual` round always runs once.
+"skipped: kill switch" note, and `next` then does not dispatch. One extra round starts after the
+switch is set and does no work, unless a round was already queued when the switch flipped: that one can still
+run in full, so the worst case is one full extra round plus one skip. A `manual` round always runs once.
 
 * Only the default GITHUB_TOKEN with `actions: write` is used. A workflow_dispatch
   made with it does start a run (GitHub's one exception to "no events from the

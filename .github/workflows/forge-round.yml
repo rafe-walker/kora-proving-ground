@@ -7,13 +7,13 @@ run-name: forge-round (${{ inputs.trigger || 'manual' }})
 # into forge-digest.json. The next job starts the following round, so rounds run back to
 # back without cron. See forge/round.py and the README.
 #
-# Kill switch: set the repo variable FORGE_CONTINUOUS to `off`. GitHub fixes the `vars` context
-# when a run is CREATED, not when a job starts, so the round that is running (and its `next`
-# job) never sees the new value, so that `next` job still dispatches one more round. The new
-# round is created after the switch, sees `off`, skips its work ("skipped: kill switch") and
-# no further round starts. So at most one
-# extra round starts after the switch is set, and it does no work. To resume the chain you must
-# delete the variable (or set it to anything but `off`) and run this workflow by hand (Actions,
+# Kill switch: set the repo variable FORGE_CONTINUOUS to `off`. GitHub fixes the `vars`
+# context when a run is CREATED, not when a job starts, so the running round and its `next`
+# job never see the new value, and `next` still dispatches one more round. That round is
+# created after the switch, sees `off`, skips its work ("skipped: kill switch") and no
+# further round starts. A round already queued when the switch flips can still run in full,
+# so the worst case is one full extra round plus one skip. To resume the chain, delete the
+# variable (or set it to anything but `off`) and run this workflow by hand (Actions,
 # forge-round, Run workflow). A hand run while the variable is `off` runs one round only.
 # After failed rounds the gap before the next one grows: 10, 20, 40 minutes, then 3 hours.
 #

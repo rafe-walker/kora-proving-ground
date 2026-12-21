@@ -23,6 +23,7 @@ if __package__ in (None, ""):
 
 from forge.rules import prompts as P  # noqa: E402
 from forge.rules import specs as S  # noqa: E402
+from forge import stats as ST  # noqa: E402
 
 PINS = json.loads((Path(__file__).resolve().parent / "pins.json").read_text(encoding="utf-8"))
 
@@ -127,7 +128,9 @@ def board_md(b):
     out = ["# Forge job J: parser and scrubber-rule builder", "",
            f"Run {b['run_id']}. Engine: the regex crate kora-core's scrubber runs on, `{b['flynnos_commit'][:12]}`. "
            f"Clean corpus a rule must not touch: {b['benign_lines']} lines from job A plus each spec's own.", "",
-           f"**{acc} of {len(b['specs'])} specs** got an accepted rule.", "",
+           f"**{acc} of {len(b['specs'])} specs** got an accepted rule. Of {len(b['results'])} proposals "
+           f"{sum(1 for r in b['results'] if r['ok'])} passed: {ST.text((sum(1 for r in b['results'] if r['ok']), len(b['results'])))} "
+           "(the headline rate, 95% interval).", "",
            "| spec | kind | proposals | accepted | shortest accepted pattern |", "| --- | --- | --- | --- | --- |"]
     for sid, s in b["specs"].items():
         rs = [r for r in b["results"] if r["spec"] == sid]

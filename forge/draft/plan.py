@@ -18,7 +18,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--models", default="qwen35-4b")
     ap.add_argument("--targets", default="12", help="uncovered scenarios to draft for")
-    ap.add_argument("--drafts", default="2", help="drafts asked per target and model")
+    ap.add_argument("--drafts", default="4", help="drafts asked per target and model")
     ap.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
     try:

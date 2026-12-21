@@ -32,9 +32,9 @@ on:
         required: false
         default: ""
       proposals:
-        description: "Asks per spec and model"
+        description: "Asks per spec and model (the first is greedy). Eight, so the rate is over 48 trials and not 6 specs (FT-1327)"
         required: false
-        default: "3"
+        default: "8"
       publish:
         description: "Open the draft PR (or the fallback issue) when a rule was accepted"
         required: true
@@ -74,7 +74,7 @@ jobs:
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
           IN_SPECS: ${{ inputs.specs }}
-          IN_PROPOSALS: ${{ inputs.proposals || '3' }}
+          IN_PROPOSALS: ${{ inputs.proposals || '8' }}
         run: |
           set -euo pipefail
           python3 -m forge.rules.plan --models "$IN_MODELS" --specs "$IN_SPECS" --proposals "$IN_PROPOSALS"

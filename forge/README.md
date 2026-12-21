@@ -209,7 +209,7 @@ At temperature 0 the seed changes nothing, which is why those jobs are fixed.
 | repair-gym | random every round | sampled repair sequences |
 | rule-builder | random every round | sampled regexes |
 | scenario-factory | random every round | sampled scenarios |
-| mutant-killers | random every round, but its cargo-mutants shards are fixed per sha | the survivors of a given sha are always the same (cached, below); the tests written for them are sampled |
+| mutant-killers | fixed (FT-1327) | the survivors of a given sha are always the same (cached, below) and the tests written for them use a fixed seed per case, so killed_rate is the same every time; a hand run with `explore` asks with fresh seeds |
 | root-cause | fixed | temperature 0 on fixed synthetic cascades: the same answer every run |
 | source-mining | fixed | temperature 0 on pinned source files: the same answer every run |
 | tiny-classifier | fixed | temperature 0 labels on fixed truth lines |
@@ -254,4 +254,37 @@ keeps a 24-hour ring of rounds in `forge-digest-state.json`. The artifact `forge
 * `forge-digest.md` (this round) and `forge-daily.md` (trends across the day's rounds: headline score per job
   per round, new finds, finds gone), which the importer posts as the single status update of the day.
 
-Self-checks: `forge/tests/test_round.py`, `forge/tests/test_digest.py`.
+Self-checks: `forge/tests/test_round.py`, `forge/tests/test_digest.py`, `forge/tests/test_stability.py`.
+
+### Scores are counts with an interval (FT-1327)
+
+A round draws its trials once, with a fresh seed, so a bare rate moves by chance (on one flynnos sha, with
+the code unchanged, over 6 rounds the headline moved, as range and standard deviation in points: dialect-fuzz 9
+and 3.7, playbook-drafter 17 and 7.2, rule-builder 17 and 9.1, repair-gym 67 and 25, mutant killed_rate 6 and 2.6). Forge now says how sure each number is and judges changes
+with that, not with the last round:
+
+* **Every headline rate has its counts and a 95% Wilson interval** (`forge/stats.py`): `k` of `n` in the job's
+  score (`hit`/`scored`, `killed`/`tasks`, `accepted`/`tried`, `trials_fixed`/`trials`, `proposals_ok`/`proposals`,
+  `pass`/`n`, `correct`/`n`, and so on; the map is `COUNTS` in `forge/morning.py`), and `rate`, `ci_lo`, `ci_hi`,
+  `ci_n` beside it in `forge-digest.json`, `forge-digest.md` and each job's own board.
+* **More trials where a trial is cheap.** repair-gym is scored per trial (the model's sequences run on fresh VMs,
+  refused ones count as failed), not per case (3 cases: 0, 1/3, 2/3 or 1); its trial cap is 24 and the cases take
+  turns under it (before, the first case used the whole cap and one case was never run). rule-builder asks 8
+  proposals per spec (was 3) and scores per proposal (48), not per spec (6). playbook-drafter asks 4 drafts per
+  target (was 2: 48 trials, not 24).
+* **A regression is a drop clearly below a rolling baseline.** The baseline pools the 6 rounds before the first
+  round on the sha under test (`BASELINE_ROUNDS`); the new side pools the sha's own last 6 rounds. Only when the
+  two 95% intervals do not overlap is it a find of kind `regression` (key `<job>:regression:<metric>`), and only
+  for the jobs that were already judged for regression. One lower round against the one before it is never one.
+  Each job in `forge-digest.json` has `baseline` and `verdict` (`worse`, `better`, `same`, `new`).
+* **Flaky means more movement than the interval allows.** On one sha, a metric that moves both ways *and* has two
+  rounds whose intervals do not overlap is a `flaky_metric` find. Wobbling inside its interval is not.
+* **mutant-killers is deterministic** for one sha and one mutant set. Measured over 6 rounds on one sha: the
+  1559 mutants, the 61 survivors and the 16 picked were identical every round, no shard was partial, failed or
+  cached differently, and the picked set had one fingerprint. The only thing that moved was the model's
+  sampling: replies 1 to 3 of each task used the round's fresh seed, and 0 to 1 of 64 replies passed. So the cause
+  was the seed, not timeouts, sharding or the cache. Replies now use a fixed seed per task (`case_seed` in
+  `forge/mutants/generate.py`, `FORGE_FIXED_SEEDS=1`, no prompt cache), the job runs once per sha like the other
+  fixed jobs, and the board names the picked set (`task_set`). If two runs on one sha and kp commit still differ,
+  that is a `flaky_metric` find at once (any difference, not only a separated one): look at the merge summary
+  (partial or failed shards, timeouts) and at `task_set` first.

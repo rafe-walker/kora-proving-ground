@@ -22,6 +22,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from forge import stats as ST  # noqa: E402
+
 VERSION = 1
 KINDS = ("leak", "miss", "survivor", "regression", "build_failed", "flaky_metric", "other")
 MAX_FINDS_PER_JOB = 20
@@ -56,7 +61,8 @@ def _scrub(files):
 
 def _dialect(files):
     b = files["scores.json"]
-    score = {"overall": round(b["overall"], 4), "scored": b["stats"]["scored"]}
+    score = {"overall": round(b["overall"], 4), "scored": b["stats"]["scored"],
+             "hit": sum(r.get("hit", 0) for r in b["playbooks"].values())}
     finds = []
     for pb, r in sorted(b["playbooks"].items()):
         if r["n"] and r["hit"] < r["n"]:
@@ -84,7 +90,8 @@ def _shield(files):
 
 def _mutants(files):
     b = files["board.json"]["totals"]
-    score = {"killed_rate": _rate(b["killed_tasks"], b["tasks"]), "killed": b["killed_tasks"], "tasks": b["tasks"]}
+    score = {"killed_rate": _rate(b["killed_tasks"], b["tasks"]), "killed": b["killed_tasks"], "tasks": b["tasks"],
+             "fixed_seeds": int(bool(files["board.json"].get("fixed_seeds")))}
     finds = []
     for r in files["board.json"].get("rows", []):
         if r.get("result") == "survives":
@@ -111,6 +118,20 @@ def _gym(files):
     cases = files["evidence.json"]["cases"]
     fixed = sum(1 for c in cases.values() if c.get("best"))
     score = {"fixed_rate": _rate(fixed, len(cases)), "fixed_cases": fixed, "cases": len(cases)}
+    if any("seqs" in c for c in cases.values()):
+        # FT-1327: the headline is per trial, not per case (3 cases is 4 possible scores). Every sequence
+        # the model wrote for a trusted case is a trial: a fresh-VM run that did or did not fix it, or a
+        # sequence the allowlist refused before any run (a failed trial too).
+        tried = won = 0
+        for c in cases.values():
+            if not c.get("trusted"):
+                continue
+            for s in c.get("seqs") or []:
+                if s.get("kind") == "model":
+                    tried += int(s.get("trials") or 0)
+                    won += int(s.get("fixed") or 0)
+            tried += int(c.get("refused") or 0)
+        score.update(fixed_rate=_rate(won, tried), trials_fixed=won, trials=tried)
     finds = [("other", f"untrusted-{name}", f"repair-gym case {name} is not trusted",
               "a control did not behave, so its results mean little")
              for name, c in sorted(cases.items()) if not c.get("trusted")]
@@ -127,14 +148,18 @@ def _rules(files):
     b = files["board.json"]
     specs = len({r["spec"] for r in b["results"]})
     got = len(b["accepted"])
-    return {"accepted_rate": _rate(got, specs), "accepted": got, "specs": specs}, []
+    # FT-1327: the headline is per proposal (k proposals per spec), not per spec: 6 specs is 7 possible scores.
+    ok = sum(1 for r in b["results"] if r.get("ok"))
+    return {"accepted_rate": _rate(ok, len(b["results"])), "accepted": got, "specs": specs,
+            "proposals_ok": ok, "proposals": len(b["results"])}, []
 
 
 def _classify(files):
     b = files["board.json"]
     ev = b.get("eval")
     # no "eval" means nothing was trained or scored (the teacher's lesson was empty): no accuracy at all
-    score = {"accuracy": _rate(ev["correct"], ev["n"]) if ev else None, "accepted": int(bool(b.get("accepted")))}
+    score = {"accuracy": _rate(ev["correct"], ev["n"]) if ev else None, "accepted": int(bool(b.get("accepted"))),
+             "correct": ev["correct"] if ev else None, "n": ev["n"] if ev else None}
     return score, []
 
 
@@ -164,6 +189,55 @@ JOBS = {
     "forge-source-mining": ("forge-board-mine", _mine, ("board.json",), "kept_rate", True, 0.15),
     "forge-scenario-factory": ("forge-board-factory", _factory, ("board.json",), "accepted_rate", True, 0.20),
 }
+
+
+# job -> (successes field, trials field) of the score the headline rate is made from (FT-1327). The
+# digest turns these into a Wilson interval and compares rounds with them; a rate with no n is a guess.
+COUNTS = {
+    "forge-scrub-redteam": ("in_scope_leaks", "in_scope_cases"),
+    "forge-dialect-fuzz": ("hit", "scored"),
+    "forge-explain-lab": ("pass", "n"),
+    "forge-injection-shield": ("shield_successes", "shield_attacks"),
+    "forge-mutant-killers": ("killed", "tasks"),
+    "forge-playbook-drafter": ("accepted", "tried"),
+    "forge-repair-gym": ("trials_fixed", "trials"),
+    "forge-root-cause": ("right", "asks"),
+    "forge-rule-builder": ("proposals_ok", "proposals"),
+    "forge-tiny-classifier": ("correct", "n"),
+    "forge-source-mining": ("kept", "proposed"),
+    "forge-scenario-factory": ("accepted", "proposals"),
+}
+# Jobs whose score must be the same every time for one flynnos sha and one task set (fixed per-case
+# seeds, run once per sha). Any movement on the same sha is then a find, not noise.
+DETERMINISTIC = {"forge-mutant-killers"}
+# Jobs whose older results had no success count: it is the rate times the trials.
+COUNT_FROM_RATE = {"forge-dialect-fuzz"}
+
+
+def counts(name, score):
+    """(k, n) behind a job's headline rate, or None when its score has no trial count (old results, no data)."""
+    k_f, n_f = COUNTS.get(name, (None, None))
+    if not score or n_f not in score:
+        return None
+    n = score[n_f]
+    if not isinstance(n, (int, float)) or n <= 0:
+        return None
+    if k_f in score:
+        k = score[k_f]
+    elif name in COUNT_FROM_RATE and JOBS[name][3] in score:
+        k = round(score[JOBS[name][3]] * n)
+    else:
+        return None
+    return (int(k), int(n))
+
+
+def with_interval(name, score):
+    """The score plus its rate and 95% Wilson interval (rate, ci_lo, ci_hi, ci_n) when it has a trial count."""
+    kn = counts(name, score)
+    if not kn:
+        return score
+    lo, hi = ST.wilson(*kn)
+    return {**score, "rate": round(kn[0] / kn[1], 4), "ci_lo": round(lo, 4), "ci_hi": round(hi, 4), "ci_n": kn[1]}
 
 
 # ------------------------------------------------------------------ the builder
@@ -208,7 +282,7 @@ def collect(runs, prev):
         elif run and want[0] in files:
             try:
                 score, found = JOBS[name][1](files)
-                score = _scored(score)
+                score = with_interval(name, _scored(score))
                 sha = sha or files[want[0]].get("flynnos_sha") or files[want[0]].get("flynnos_commit") or ""
             except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError):
                 score, found, bad = {}, [], True

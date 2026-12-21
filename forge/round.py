@@ -18,7 +18,9 @@ round.json. `next` then starts the following round unless the kill switch is on.
   queued or running (its shards finished, only a short tail is left), as that
   many, so the slots a job is no longer using start the next job (FT-1290).
   See README.md.
-* Random jobs run every round. Fixed jobs run once per (flynnos sha, kp commit).
+* Random jobs run every round. Fixed jobs run once per (flynnos sha, kp commit): that includes
+  forge-mutant-killers since FT-1327 (its mutant set is deterministic per sha and its test-writing seeds are
+  fixed per case, so a second run on the same key would only repeat the number).
 * A new flynnos sha during a round stops that round from starting more jobs, so
   the next round (which starts at once) tests the new sha.
 
@@ -55,7 +57,7 @@ STALE_ATTEMPTS = 3
 # name, takes flynnos_ref, kind ("random" or "fixed"), weight (most parallel jobs), why
 # Weights are the job's own max-parallel (plus its prep job where that runs alongside).
 JOBS = [
-    ("forge-mutant-killers", True, "random", 12, "cargo-mutants shards are fixed per sha (cached), the generated tests are sampled"),
+    ("forge-mutant-killers", True, "fixed", 12, "cargo-mutants shards are fixed per sha (cached) and the generated tests use fixed seeds per case: killed_rate is the same every time (FT-1327)"),
     ("forge-scrub-redteam", True, "random", 4, "fresh canaries and sampled templates every run"),
     ("forge-dialect-fuzz", True, "random", 2, "sampled rewrites"),
     ("forge-explain-lab", True, "random", 2, "sampled replies (temperature 0.5 after the first)"),

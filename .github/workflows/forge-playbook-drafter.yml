@@ -33,9 +33,9 @@ on:
         required: false
         default: "12"
       drafts:
-        description: "Drafts asked per target"
+        description: "Drafts asked per target (the first is greedy). Four, so the rate is over 48 trials and not 24 (FT-1327)"
         required: false
-        default: "2"
+        default: "4"
       publish:
         description: "Open the draft PR (or the fallback issue)"
         required: true
@@ -75,7 +75,7 @@ jobs:
         env:
           IN_MODELS: ${{ inputs.models || 'qwen35-4b' }}
           IN_TARGETS: ${{ inputs.targets || '12' }}
-          IN_DRAFTS: ${{ inputs.drafts || '2' }}
+          IN_DRAFTS: ${{ inputs.drafts || '4' }}
         run: |
           set -euo pipefail
           python3 -m forge.draft.plan --models "$IN_MODELS" --targets "$IN_TARGETS" --drafts "$IN_DRAFTS"

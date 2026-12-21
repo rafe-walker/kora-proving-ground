@@ -3,6 +3,7 @@ with a fake allowlist, and the evidence board.
 
     python3 -m unittest discover -s forge/tests -t .
 """
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -77,6 +78,24 @@ class VetTests(unittest.TestCase):
         self.assertEqual(len(include), 5)
 
 
+    def test_the_cases_take_turns_under_the_cap(self):
+        # FT-1327: sorted by name, the first case used the whole cap and the others got no trial at all
+        cases = G.load()
+        names = ["crash-loop", "timer-stopped", "unit-failed-once"]
+        props = []
+        for n in names:
+            u = cases[n]["units"][0]
+            seqs = [[{"verb": v, "args": [u]}] for v in ("restart_unit", "stop_unit", "start_unit", "reset_failed")]
+            props.append({"case": n, "model": "m", "raw": json.dumps(seqs)})
+        ok = lambda items: {i["id"]: {"id": i["id"], "ok": True, "actions": []} for i in items}  # noqa: E731
+        _, include, _ = V.build(cases, names, props, ok, 1, 12)   # 6 controls, then 6 model trials
+        self.assertEqual(len(include), 12)
+        model = [i for i in include if ".s" in i["sid"]]
+        self.assertEqual({c: sum(1 for i in model if i["case"] == c) for c in names}, {c: 2 for c in names})
+        _, include, _ = V.build(cases, names, props, ok, 1, 24)   # all 6 controls and all 12 model sequences fit
+        self.assertEqual(len(include), 18)
+
+
 class BoardTests(unittest.TestCase):
     def test_aggregate(self):
         vet = [
@@ -94,7 +113,10 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(c["refused"], 1)
         self.assertEqual(c["void"], 1)
         self.assertEqual(c["best"]["sid"], "c.s0")
-        self.assertIn("Case trusted: **yes**", J.board_md({"run_id": "1", "flynnos_commit": "a" * 40, "cases": {"c": c}}))
+        md = J.board_md({"run_id": "1", "flynnos_commit": "a" * 40, "cases": {"c": c}})
+        self.assertIn("Case trusted: **yes**", md)
+        self.assertIn("1 of 2 model trials fixed their case", md)  # the refused sequence is a failed trial
+        self.assertEqual(J.trial_totals({"c": c}), (1, 2))
 
     def test_untrusted_when_control_fails(self):
         vet = [{"sid": "c.none", "case": "c", "kind": "none", "model": "control", "sequence": "(do nothing)", "allowed": True},

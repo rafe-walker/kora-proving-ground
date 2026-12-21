@@ -41,9 +41,9 @@ on:
         required: false
         default: "1"
       max_trials:
-        description: "Cap on trial jobs (controls come first)"
+        description: "Cap on trial jobs (controls come first, then the cases take turns). 24: the 6 controls and up to 18 model sequences, so the rate is per trial and no case is starved (FT-1327)"
         required: false
-        default: "12"
+        default: "24"
       publish:
         description: "Update the rolling evidence issue"
         required: true
@@ -87,7 +87,7 @@ jobs:
           IN_CASES: ${{ inputs.cases }}
           IN_SEQUENCES: ${{ inputs.sequences || '3' }}
           IN_TRIALS: ${{ inputs.trials || '1' }}
-          IN_MAX: ${{ inputs.max_trials || '12' }}
+          IN_MAX: ${{ inputs.max_trials || '24' }}
         run: |
           set -euo pipefail
           python3 -m forge.gym.plan --models "$IN_MODELS" --cases "$IN_CASES" --sequences "$IN_SEQUENCES" \

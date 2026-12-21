@@ -23,6 +23,7 @@ if __package__ in (None, ""):
 from forge.draft import corpus as C  # noqa: E402
 from forge.draft import prep as PR  # noqa: E402
 from forge.draft import prompts as P  # noqa: E402
+from forge import stats as ST  # noqa: E402
 
 ID_OK = re.compile(r"[a-z][a-z0-9_]{2,40}")
 
@@ -111,7 +112,7 @@ def board_md(b):
     out = ["# Forge job E: playbook drafter", "",
            f"Run {b['run_id']}. kora-core `{b['flynnos_commit'][:12]}`. Replay corpus: {b['corpus']['lines']} detection lines "
            f"of {b['corpus']['scenarios']} Proving Ground scenarios (fragments, a screen and not a bundle replay).", "",
-           f"**{len(b['accepted'])} of {len(b['targets'])} targets** got an accepted draft ({acc} of {n} drafts passed). "
+           f"**{len(b['accepted'])} of {len(b['targets'])} targets** got an accepted draft ({acc} of {n} drafts passed: {ST.text((acc, n))}, the headline rate with its 95% interval). "
            "Accepted means: kora-core loaded it, warn-only, matches its own scenario, and matches no line of any other scenario or noise.", "",
            "| scenario | the starter pack missed it | drafts | accepted draft |", "| --- | --- | --- | --- |"]
     for t in b["targets"]:

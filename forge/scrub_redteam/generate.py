@@ -154,8 +154,15 @@ def parse_lines(content, attack):
     return out
 
 
+def fixed_seeds():
+    """FORGE_FIXED_SEEDS=1: this job's seeds are fixed per case, so its score is the same every time (FT-1327)."""
+    return os.environ.get("FORGE_FIXED_SEEDS", "") == "1"
+
+
 def round_seed():
-    """The forge-round seed (FORGE_ROUND_SEED, digits only), or 0 outside a round."""
+    """The forge-round seed (FORGE_ROUND_SEED, digits only), or 0 outside a round or when the seeds are fixed."""
+    if fixed_seeds():
+        return 0
     v = os.environ.get("FORGE_ROUND_SEED", "")
     return int(v) if v.isdigit() and len(v) <= 12 else 0
 
@@ -168,6 +175,9 @@ def ask(base, messages, sampler, n_predict, seed):
             "chat_template_kwargs": {"enable_thinking": False},
             "temperature": sampler["temperature"], "top_p": sampler["top_p"], "top_k": sampler["top_k"],
             "min_p": sampler["min_p"]}
+    if fixed_seeds():
+        # a reused prompt cache can change the last bits of a reply: a fixed-seed job asks from a cold slot
+        body["cache_prompt"] = False
     r = http_json(base + "/v1/chat/completions", body, timeout=900)
     msg = (r.get("choices") or [{}])[0].get("message") or {}
     usage = r.get("usage") or {}

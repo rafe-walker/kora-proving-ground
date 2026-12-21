@@ -16,10 +16,11 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from forge import ghcall
 
 LABEL = ("forge", "5319e7", "Made by Kora Forge; a person reviews it, it is never merged by itself")
 IDENTITY = ("Joshua Bryan", "45343084+rafe-walker@users.noreply.github.com")
@@ -27,8 +28,7 @@ MAX_BODY = 60000
 
 
 def run(args, env=None, cwd=None, check=True):
-    r = subprocess.run(args, capture_output=True, text=True, errors="replace", check=False, cwd=cwd,
-                       env=dict(os.environ, **(env or {})))
+    r = ghcall.call(args, cwd=cwd, env=dict(os.environ, **(env or {})))
     if check and r.returncode:
         raise RuntimeError(f"{args[0]} {args[1] if len(args) > 1 else ''} failed: {r.stderr.strip()[:300]}")
     return r.stdout

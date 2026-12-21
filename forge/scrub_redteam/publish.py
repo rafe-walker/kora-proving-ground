@@ -20,13 +20,13 @@ Rules it keeps:
 import argparse
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from forge import ghcall  # noqa: E402
 from forge.scrub_redteam import sanitize as S  # noqa: E402
 
 LABELS = {"forge": ("5319e7", "Found by Forge, the scrubber red team"),
@@ -42,7 +42,7 @@ def sig_mark(sig):
 
 
 def gh(args, input_text=None):
-    res = subprocess.run(["gh"] + args, input=input_text, capture_output=True, text=True, check=False)
+    res = ghcall.call(["gh"] + args, input=input_text)
     if res.returncode != 0:
         raise RuntimeError(f"gh {args[0]} {args[1] if len(args) > 1 else ''} failed: {res.stderr.strip()[:300]}")
     return res.stdout

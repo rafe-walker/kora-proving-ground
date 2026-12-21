@@ -7,9 +7,13 @@ run-name: forge-round (${{ inputs.trigger || 'manual' }})
 # into forge-digest.json. The next job starts the following round, so rounds run back to
 # back without cron. See forge/round.py and the README.
 #
-# Kill switch: set the repo variable FORGE_CONTINUOUS to `off` and the chain stops at the
-# next link (the round that is running finishes). To resume the chain you must delete the
-# variable (or set it to anything but `off`) and run this workflow by hand (Actions,
+# Kill switch: set the repo variable FORGE_CONTINUOUS to `off`. GitHub fixes the `vars` context
+# when a run is CREATED, not when a job starts, so the round that is running (and its `next`
+# job) never sees the new value, so that `next` job still dispatches one more round. The new
+# round is created after the switch, sees `off`, skips its work ("skipped: kill switch") and
+# no further round starts. So at most one
+# extra round starts after the switch is set, and it does no work. To resume the chain you must
+# delete the variable (or set it to anything but `off`) and run this workflow by hand (Actions,
 # forge-round, Run workflow). A hand run while the variable is `off` runs one round only.
 # After failed rounds the gap before the next one grows: 10, 20, 40 minutes, then 3 hours.
 #
@@ -43,11 +47,14 @@ jobs:
     permissions:
       contents: read
       actions: write
+    outputs:
+      skipped: ${{ steps.run.outputs.skipped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run the round
+        id: run
         env:
           GH_TOKEN: ${{ github.token }}
           IN_TRIGGER: ${{ inputs.trigger }}
@@ -67,7 +74,7 @@ jobs:
 
   digest:
     needs: round
-    if: ${{ !cancelled() && needs.round.result == 'success' }}
+    if: ${{ !cancelled() && needs.round.result == 'success' && needs.round.outputs.skipped != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

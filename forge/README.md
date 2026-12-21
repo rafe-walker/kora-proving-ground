@@ -172,8 +172,11 @@ inputs it always had.
   secret, and `workflow_run` chaining is not used. Publishing a draft PR to flynnos still uses
   `FORGE_FLYNNOS_TOKEN` as before, in each job's own publish step.
 * **Kill switch.** Set the repository variable `FORGE_CONTINUOUS` to `off` (Settings, Secrets and variables,
-  Actions, Variables). The running round finishes; its `next` job reads the variable and stops the chain.
-  Cancelling a running `forge-round` run also stops the chain. To resume the chain you must delete the variable
+  Actions, Variables). GitHub fixes a run's `vars` when the run is created, not when a job starts, so the
+  round that is running and its `next` job do not see the change, so that `next` still dispatches one more
+  round. The new round is created after the switch and sees `off`: a `chain` or `backstop` round that sees `off`
+  skips its work at once, writes a "skipped: kill switch" note and its `next` job does not dispatch. So at most
+  one extra round starts, and it does no work. Cancelling a running `forge-round` run also stops the chain. To resume the chain you must delete the variable
   (or set it to anything but `off`) and run `forge-round` by hand (Actions, forge-round, Run workflow). A hand run
   while the variable is `off` runs one round only and then stops; its summary says so.
 * **Backstop.** `forge-round-backstop` runs hourly on cron (GitHub may run it hours late; nothing depends on it).

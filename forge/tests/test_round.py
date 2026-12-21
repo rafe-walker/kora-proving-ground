@@ -239,6 +239,25 @@ class ChainTests(unittest.TestCase):
         self.assertTrue(RD.next_decision("", [])[0])
         self.assertTrue(RD.next_decision("on", [])[0])
 
+    def test_round_start_decision_obeys_the_switch_for_chain_and_backstop(self):
+        # vars are fixed when a run is created, so the round checks the switch itself at its start (FT-1255)
+        self.assertEqual(RD.round_decision("off", "chain"), (False, "skipped: kill switch"))
+        self.assertEqual(RD.round_decision(" OFF ", "backstop"), (False, "skipped: kill switch"))
+        self.assertTrue(RD.round_decision("off", "manual")[0])
+        self.assertTrue(RD.round_decision("", "chain")[0])
+        self.assertTrue(RD.round_decision("on", "chain")[0])
+        self.assertTrue(RD.round_decision("on", "backstop")[0])
+
+    def test_a_skipped_round_writes_a_note_and_no_jobs(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": ""}):
+            self.assertEqual(RD.skip_round(d, "chain", "skipped: kill switch"), 0)
+            note = json.loads((Path(d) / "round.json").read_text(encoding="utf-8"))
+        self.assertEqual(note["skipped"], "skipped: kill switch")
+        self.assertEqual(note["jobs"], {})
+        self.assertEqual(note["trigger"], "chain")
+
     def test_no_double_dispatch(self):
         self.assertFalse(RD.next_decision("", [{"databaseId": 7}])[0])
 

@@ -8,6 +8,13 @@ A round is: read the head of flynnos main (public, no token), dispatch the jobs
 below with that sha, a round id and a round seed, wait for all of them, and write
 round.json. `next` then starts the following round unless the kill switch is on.
 
+Kill switch timing (FT-1255): GitHub fixes the `vars` context when a run is CREATED, not when a job
+starts. So a variable set while a round is running is not seen by that run's own jobs (its `next` job
+still dispatches another round). That new round is created after the switch, so it sees `off`. The `run`
+command checks the switch first thing: a `chain` or `backstop` round that sees `off` skips its work and writes a
+"skipped: kill switch" note, and `next` then does not dispatch. At most one extra round starts after the
+switch is set, and it does no work. A `manual` round always runs once.
+
 * Only the default GITHUB_TOKEN with `actions: write` is used. A workflow_dispatch
   made with it does start a run (GitHub's one exception to "no events from the
   default token"), so no PAT or app secret is needed.
@@ -154,9 +161,11 @@ class Gh:
             tmp = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"prev-round-{r['databaseId']}"
             self._gh(["run", "download", str(r["databaseId"]), "--repo", self.repo, "-n", "forge-round", "-D", str(tmp)], check=False)
             try:
-                return json.loads((tmp / "round.json").read_text(encoding="utf-8"))
+                note = json.loads((tmp / "round.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            if not note.get("skipped"):  # a kill-switch skip did no work: it says nothing about the last real round
+                return note
         return None
 
 
@@ -315,10 +324,39 @@ def fixed_done(gh, name, key):
 
 # ------------------------------------------------------------------ the round
 
+def round_decision(switch, trigger):
+    """-> (run the round's work?, reason). Only a chain or backstop round obeys the kill switch; a manual one runs once."""
+    if switch.strip().lower() == "off" and trigger in ("chain", "backstop"):
+        return False, "skipped: kill switch"
+    return True, "ok"
+
+
+def skip_round(out_dir, trigger, why):
+    """Write the note of a round that did no work, and tell the workflow (the digest job must not run on it)."""
+    print(f"round: {why} (FORGE_CONTINUOUS is off, trigger {trigger}); no jobs dispatched, no next round")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    note = {"v": VERSION, "skipped": why, "trigger": trigger, "switch": "off", "fail_streak": 0, "minutes": 0, "jobs": {},
+            "started": utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "run_id": os.environ.get("GITHUB_RUN_ID", "")}
+    (out / "round.json").write_text(json.dumps(note, indent=1) + "\n", encoding="utf-8")
+    for var, text in (("GITHUB_STEP_SUMMARY", f"**Forge round {why}.** FORGE_CONTINUOUS was `off` when this {trigger} run was created, "
+                                               "so it did no work and no next round starts.\n"),
+                      ("GITHUB_OUTPUT", "skipped=true\n")):
+        path = os.environ.get(var)
+        if path:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(text)
+    return 0
+
+
 def cmd_run(a):
     repo = os.environ["GITHUB_REPOSITORY"]
     kp_sha = os.environ["GITHUB_SHA"]
     pins = json.loads((Path(__file__).resolve().parent / "mutants" / "pins.json").read_text(encoding="utf-8"))["flynnos"]
+    trigger = os.environ.get("IN_TRIGGER", "manual")
+    go, why = round_decision(os.environ.get("FORGE_CONTINUOUS", ""), trigger)
+    if not go:
+        return skip_round(a.out, trigger, why)
     gh = Gh(repo, os.environ.get("GITHUB_REF_NAME", "main"), pins["repo"])
     try:
         resolved = R.resolve(pins["repo"], pins["commit"], "schedule", os.environ.get("IN_FLYNNOS_REF", ""))
@@ -329,7 +367,6 @@ def cmd_run(a):
     now = utcnow()
     round_id = new_round_id(sha, now)
     seed = secrets.randbits(31)
-    trigger = os.environ.get("IN_TRIGGER", "manual")
     prev = gh.prev_round(os.environ.get("GITHUB_RUN_ID", ""))
     if prev and prev.get("flynnos_sha") != sha and trigger == "chain":
         trigger = "merge"
@@ -396,7 +433,8 @@ def cmd_next(a):
         prev = gh.prev_round(os.environ.get("GITHUB_RUN_ID", ""))
         note = {"minutes": 0, "fail_streak": int((prev or {}).get("fail_streak") or 0) + 1}
     own = str(os.environ.get("GITHUB_RUN_ID", ""))
-    # the repo variable is read when this job starts, at the end of the round: the chain stops at the next link
+    # vars are fixed when the run is created, so this is the value from the start of the run; round_decision
+    # stops a chain run created after the switch was set before it does any work (FT-1255)
     switch = os.environ.get("FORGE_CONTINUOUS", "")
     in_flight = [r for status in ("queued", "in_progress", "pending", "waiting")
                  for r in gh.list_runs(workflow="forge-round.yml", status=status, limit=20)

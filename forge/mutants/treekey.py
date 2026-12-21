@@ -25,7 +25,10 @@ from pathlib import Path
 
 SKIP_DIRS = {"target", ".git"}
 DEP_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
-ROOT_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml")
+# .cargo/config* changes build flags and features, so a cached shard must not
+# outlive a change there (review of #84).
+ROOT_FILES = ("Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml",
+              ".cargo/config.toml", ".cargo/config")
 
 
 def crate_dir_of(file):

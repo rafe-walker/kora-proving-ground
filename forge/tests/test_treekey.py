@@ -63,6 +63,17 @@ class TreeKeyTests(unittest.TestCase):
                 p.write_text(p.read_text(encoding="utf-8") + "\n# edit\n", encoding="utf-8")
                 self.assertNotEqual(T.key(t, FILES, "x"), before, rel)
 
+    def test_adding_or_changing_cargo_config_changes_the_key(self):
+        for rel in (".cargo/config.toml", ".cargo/config"):
+            with tempfile.TemporaryDirectory() as t:
+                workspace(t)
+                before = T.key(t, FILES, "x")
+                write(t, rel, '[build]\nrustflags = ["--cfg", "x"]\n')
+                added = T.key(t, FILES, "x")
+                self.assertNotEqual(added, before, rel)
+                write(t, rel, '[build]\nrustflags = ["--cfg", "y"]\n')
+                self.assertNotEqual(T.key(t, FILES, "x"), added, rel)
+
     def test_the_extra_text_is_part_of_the_key(self):
         with tempfile.TemporaryDirectory() as t:
             workspace(t)

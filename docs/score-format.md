@@ -35,6 +35,21 @@ The `scenarios` workflow runs once a day (the whole catalogue, the head of flynn
   `memory` fails a plan that expects `restart_unit:pg-oom`.
 - A scenario the Tentacle could not run in is `not_run` with the reason, never a silent skip.
 
+## Reading the numbers
+
+- **Start-up plans.** A Tentacle that has just started scans everything once, so the first
+  seconds often hold plans (for example `collector_stalled`, `security_updates_waiting`)
+  before the fault is injected. They count as false alarms (`false_alarms`, and the
+  `false-alarm plans` column) because the lab scorer counts them the same way. `plans[].rel_s`
+  shows when each came, so start-up noise and real noise can be told apart.
+- **`ready` is often false.** A plan whose confirm check failed (`oom_kill` confirms that
+  memory really is above 90%) is a plan Kora would not act on. `caught` only says the
+  playbook was chosen; `plan_ready` says it would also have passed its checks.
+- **`hints` are best effort.** The Tentacle scrubs what it records (addresses, names), so a
+  hint that holds an address can never match. `unseen` is a lead, not proof the line was lost.
+- **One run is one sample.** Detectors that need minutes or hours of samples (trends, silence)
+  cannot fire in a scenario that lasts 30 seconds; they are the second step of FT-1379.
+
 ## score.json (one scenario)
 
 ```json

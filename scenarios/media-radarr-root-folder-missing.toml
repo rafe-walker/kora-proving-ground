@@ -9,7 +9,8 @@ hold_seconds = 20
 baseline_seconds = 15
 
 [expected]
-playbook = "arr_root_folder_missing"
+playbook = "gap"
+wanted_playbook = "arr_root_folder_missing"
 
 [[expected.detection]]
 source = "journal"

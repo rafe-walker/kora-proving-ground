@@ -7,7 +7,8 @@ hold_seconds = 25
 baseline_seconds = 10
 
 [expected]
-playbook = "unit_crash_loop"
+playbook = "openrc_respawn_loop"
+plan = ["record:openrc_respawn_loop"]
 
 [[expected.detection]]
 source = "file"

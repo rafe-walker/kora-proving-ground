@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "apk_untrusted_key"
+plan = ["record:apk_untrusted_key"]
 
 [[expected.detection]]
 source = "file"

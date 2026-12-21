@@ -1,0 +1,126 @@
+# Score format, schema 1
+
+The Proving Ground scores itself: the `scenarios` workflow runs the **real Tentacle** (built
+from the flynnos commit under test) in warn mode inside each scenario, then compares what it
+planned with the truth. This file says what is written, where, and how to read it. It is the
+contract for anything that imports the numbers (the Forge digest importer, Kora).
+
+## Where
+
+| What | Where | Kept |
+|---|---|---|
+| `score.json` for one scenario | inside the bundle (`bundle-<id>`) and alone as the artifact `score-<id>` | 14 / 30 days |
+| `forge-score.json` and `forge-score.md` for a whole run | the artifact `forge-score` of the `scenarios` workflow run | 30 days |
+| the same table, as text | the run's job summary (the `score` job) | with the run |
+| the playbooks that exist at the commit under test | the artifact `score-in` (`playbooks.json`) | 7 days |
+
+The `scenarios` workflow runs once a day (the whole catalogue, the head of flynnos main), every
+3 hours (about 6 scenarios) and by hand. Only a whole-catalogue run is a complete exam: the
+`forge-score.json` of a sampled run holds only the sampled scenarios (`totals.scenarios` says how many).
+
+## The rules of the exam
+
+- The Tentacle runs as `tentacle --mode warn --out FILE`, with **no config file**: its own
+  defaults, device id `pg`. The binary is built with `cargo build --release --locked -p tentacle`
+  from the flynnos commit under test (`flynnos.sha`), once per architecture.
+- A scenario expects a **real playbook name**, `none` (no plan may follow) or `gap` (Kora has
+  no playbook for this fault: `wanted_playbook` says what it would need). A name that does not
+  exist in kora-core at the commit under test fails the `names-check` job and the scenario
+  is scored `bad_name`. Nothing is ever renamed to make a run pass.
+- A plan **counts** when its trigger event falls between the injection and 120 s after the
+  repair ends (the same rule as `crates/kora/src/lab/mod.rs`). `new_template` is a signal,
+  never a detection.
+- The **expected plan** is the exact list of steps, `verb` or `verb:arg:arg` (kora-core's
+  own notation). A `*` stands for any one argument; a verb is never a wildcard. A restart of
+  `memory` fails a plan that expects `restart_unit:pg-oom`.
+- A scenario the Tentacle could not run in is `not_run` with the reason, never a silent skip.
+
+## score.json (one scenario)
+
+```json
+{
+  "schema": 1,
+  "format": "kora-proving-ground-score",
+  "scenario_id": "oom-kill-stress-ng",
+  "category": "memory",
+  "target": "runner",
+  "flynnos_sha": "40 hex characters",
+  "flynnos_source": "main | pin | ref",
+  "run_status": "ok",
+  "run_error": "",
+  "expected": { "playbook": "oom_kill", "wanted_playbook": null, "plan": ["record:oom_kill"] },
+  "tentacle": {
+    "state": "ran | not_run | failed",
+    "reason": "why, when it did not run",
+    "version": "tentacle 0.3.28",
+    "events": 120, "events_in_window": 14, "plans": 2, "heartbeats": 1, "unreadable_lines": 0
+  },
+  "outcome": "caught",
+  "reason": "",
+  "hints": { "of": 2, "seen": 2, "unseen": [] },
+  "plans": [ { "playbook": "oom_kill", "rel_s": 4.2, "mode": "warn", "ready": true,
+               "actions": ["record:oom_kill"], "blocked": [] } ],
+  "time_to_detect_s": 4.2,
+  "plan_exact": true,
+  "plan_ready": true,
+  "extra_plans": 0,
+  "false_alarms": 0
+}
+```
+
+`outcome` is one of:
+
+| outcome | meaning |
+|---|---|
+| `caught` | a plan of the expected playbook inside the window. `plan_exact` is true, false, or null when the scenario names no plan; `plan_got` holds the first plan's steps when it differs. `plan_ready` is kora-core's `ready()` (nothing blocked, every confirm check passed) for at least one such plan |
+| `wrong_playbook` | plans in the window, none of the expected playbook (`extra_playbooks` names them) |
+| `missed` | no plan in the window (`new_template` does not count) |
+| `quiet` / `false_alarm` | for `none` scenarios: no plan at all / at least one (`false_alarm_playbooks`) |
+| `gap_noticed` / `gap_silent` | for `gap` scenarios: she planned something in the window (`noticed_playbooks`) / nothing. Never counted as caught or missed |
+| `not_run` | the Tentacle did not run here; `reason` says why (haos target, binary cannot run on the target, build failed...) |
+| `tentacle_failed` | it started and then wrote nothing and died (`extra/tentacle.err` in the bundle) |
+| `invalid_run` | the scenario's own inject/setup/collect failed, so nothing can be said |
+| `bad_name` | the expected playbook does not exist at the commit under test |
+
+Other fields: `false_alarms` is the number of plans before the injection (for `none`
+scenarios, all plans); `extra_plans` counts plans of other playbooks in the window while the
+expected one was caught; `hints` says how many of the scenario's expected log lines the
+Tentacle's events held, so "never collected the line" and "collected it, no playbook fired"
+can be told apart; `careful` is true when the run status was not `ok` (for example
+`time_limit`) and the result should be read with care.
+
+## forge-score.json (one run)
+
+```json
+{
+  "schema": 1,
+  "format": "kora-proving-ground-score-table",
+  "generated_utc": "2026-12-21T20:00:00Z",
+  "flynnos": { "repo": "owner/name", "sha": "40 hex", "source": "main" },
+  "run": { "id": "123", "url": "https://github.com/.../actions/runs/123", "event": "schedule" },
+  "totals": { "scenarios": 190, "runs": 70, "caught": 0, "wrong_playbook": 0, "missed": 0,
+             "plan_checked": 0, "plan_exact": 0, "false_alarm_plans": 0,
+             "quiet_runs": 0, "false_alarm_runs": 0, "gap_scenarios": 99, "gap_noticed": 0, "not_scored": 0 },
+  "by_playbook": [ { "playbook": "oom_kill", "runs": 1, "caught": 1, "wrong_playbook": 0, "missed": 0,
+                     "quiet": 0, "false_alarm": 0, "plan_checked": 1, "plan_exact": 1, "ready": 1,
+                     "false_alarm_plans": 0, "extra_plans": 0, "not_scored": 0,
+                     "median_time_to_detect_s": 4.2 } ],
+  "gaps": [ { "scenario": "disk-fill-100", "wanted_playbook": "disk_full", "outcome": "gap_silent", "noticed": {} } ],
+  "not_scored": [ { "reason": "not_run: haos target: ...", "scenarios": ["haos-core-killed-supervisor-logs"] } ],
+  "scenarios": [ { "scenario_id": "oom-kill-stress-ng", "category": "memory", "target": "runner",
+                   "outcome": "caught", "expected_playbook": "oom_kill", "plan_exact": true } ]
+}
+```
+
+`by_playbook` has one row per expected playbook, plus a row `none` (the scenarios that must
+stay quiet: `quiet`, `false_alarm`, and `false_alarm_plans`). `runs` counts only scored
+runs; `not_scored` on a row counts the runs of that playbook that were not scored.
+The headline numbers are in `totals`: **caught / runs** is the detection rate on real
+playbooks, **plan_exact / plan_checked** is how often her fix had the right verb and target.
+Additive changes keep `schema: 1`; anything that renames or removes a field raises it.
+
+## Truth additions (bundle schema stays 1)
+
+`truth.json` gains `expected_playbook_wanted` (the name a `gap` scenario would need, else
+null) and `expected_plan` (the list of steps, else null). `expected_playbook` is a real name,
+`none` or `gap`. Readers that only know the old fields keep working.

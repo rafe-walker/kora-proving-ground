@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "ha_automation_error_loop"
+playbook = "gap"
+wanted_playbook = "ha_automation_error_loop"
 
 [[expected.detection]]
 source = "journal"

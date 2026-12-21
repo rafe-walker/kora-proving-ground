@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "pi_wifi_firmware_crash"
+playbook = "gap"
+wanted_playbook = "pi_wifi_firmware_crash"
 
 [[expected.detection]]
 source = "kernel"

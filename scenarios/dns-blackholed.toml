@@ -8,7 +8,8 @@ hold_seconds = 0
 baseline_seconds = 10
 
 [expected]
-playbook = "dns_failure"
+playbook = "dns_failing"
+plan = ["restart_unit:systemd-resolved.service", "verify:dns_fails:no"]
 
 [[expected.detection]]
 source = "journal"

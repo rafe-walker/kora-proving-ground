@@ -7,7 +7,8 @@ hold_seconds = 30
 baseline_seconds = 10
 
 [expected]
-playbook = "unit_crash_loop"
+playbook = "restart_loop"
+plan = ["record:restart_loop"]
 
 [[expected.detection]]
 source = "journal"

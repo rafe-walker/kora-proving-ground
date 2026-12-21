@@ -8,7 +8,8 @@ baseline_seconds = 10
 packages = ["nginx"]
 
 [expected]
-playbook = "nginx_config_invalid"
+playbook = "gap"
+wanted_playbook = "nginx_config_invalid"
 
 [[expected.detection]]
 source = "journal"

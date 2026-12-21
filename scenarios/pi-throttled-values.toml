@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "pi_throttled"
+plan = ["record:pi_throttled"]
 
 [[expected.detection]]
 source = "journal"

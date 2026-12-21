@@ -9,7 +9,8 @@ hold_seconds = 45
 baseline_seconds = 15
 
 [expected]
-playbook = "container_crash_loop"
+playbook = "gap"
+wanted_playbook = "container_crash_loop"
 
 [[expected.detection]]
 source = "docker"

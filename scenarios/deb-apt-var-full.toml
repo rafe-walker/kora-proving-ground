@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "disk_full_during_upgrade"
+playbook = "gap"
+wanted_playbook = "disk_full_during_upgrade"
 
 [[expected.detection]]
 source = "journal"

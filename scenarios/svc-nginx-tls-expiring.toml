@@ -8,7 +8,8 @@ baseline_seconds = 15
 packages = ["nginx"]
 
 [expected]
-playbook = "tls_cert_expiring"
+playbook = "gap"
+wanted_playbook = "tls_cert_expiring"
 
 [[expected.detection]]
 source = "journal"

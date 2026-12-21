@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "mce_edac"
+plan = ["record:mce_edac"]
 
 [[expected.detection]]
 source = "kernel"

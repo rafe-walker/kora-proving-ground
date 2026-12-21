@@ -8,7 +8,8 @@ baseline_seconds = 10
 packages = ["logrotate"]
 
 [expected]
-playbook = "logrotate_failed"
+playbook = "gap"
+wanted_playbook = "logrotate_failed"
 
 [[expected.detection]]
 source = "journal"

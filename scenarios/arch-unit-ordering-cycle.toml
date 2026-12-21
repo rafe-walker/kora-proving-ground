@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "unit_ordering_cycle"
+playbook = "service_order_cycle"
+plan = ["record:service_order_cycle"]
 
 [[expected.detection]]
 source = "journal"

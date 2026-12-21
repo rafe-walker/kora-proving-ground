@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "usb_drive_dropped"
+plan = ["wait_for_device:*:5m", "mount:*", "verify:mount_present:*", "resume_paused"]
 
 [[expected.detection]]
 source = "kernel"

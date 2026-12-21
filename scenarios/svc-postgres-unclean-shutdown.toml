@@ -8,7 +8,8 @@ baseline_seconds = 10
 packages = ["postgresql"]
 
 [expected]
-playbook = "postgres_crash_recovery"
+playbook = "gap"
+wanted_playbook = "postgres_crash_recovery"
 
 [[expected.detection]]
 source = "journal"

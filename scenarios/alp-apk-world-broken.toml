@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "apk_world_broken"
+playbook = "alpine_pkg_missing"
+plan = ["record:alpine_pkg_missing"]
 
 [[expected.detection]]
 source = "file"

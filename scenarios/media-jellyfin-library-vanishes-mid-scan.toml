@@ -10,6 +10,7 @@ baseline_seconds = 15
 
 [expected]
 playbook = "mount_missing"
+plan = ["mount:/mnt/pg-media/tv", "verify:mount_present:/mnt/pg-media/tv"]
 
 [[expected.detection]]
 source = "kernel"

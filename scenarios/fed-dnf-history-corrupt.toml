@@ -7,7 +7,8 @@ hold_seconds = 10
 baseline_seconds = 10
 
 [expected]
-playbook = "dnf_history_corrupt"
+playbook = "gap"
+wanted_playbook = "dnf_history_corrupt"
 
 [[expected.detection]]
 source = "journal"

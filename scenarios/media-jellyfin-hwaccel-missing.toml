@@ -9,7 +9,8 @@ hold_seconds = 15
 baseline_seconds = 15
 
 [expected]
-playbook = "jellyfin_hwaccel_unavailable"
+playbook = "gap"
+wanted_playbook = "jellyfin_hwaccel_unavailable"
 
 [[expected.detection]]
 source = "file"

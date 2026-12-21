@@ -10,8 +10,11 @@
 # Hook: when PG_TENTACLE_BIN is set, the real Tentacle runs as well, in warn
 # mode, and its events and "would have done" plans go to DIR/tentacle.jsonl.
 # The raw logs are still collected, so Kora can compare the two.
-# Assumed call shape (to be settled when the Tentacle exists):
 #   "$PG_TENTACLE_BIN" --mode warn --out DIR/tentacle.jsonl
+# The call is the Tentacle's own Proving Ground hook (crates/tentacle/src/main.rs): no
+# config file, its defaults, device id "pg", SIGTERM ends it cleanly. What happened to it is
+# written to DIR/extra/tentacle-status.json (docs/score-format.md), so a run where it could
+# not start says so and is never silently scored as "missed".
 set -euo pipefail
 
 cmd=${1:?usage: collector.sh start|stop DIR}
@@ -26,6 +29,24 @@ watched_more=(/var/log/audit/audit.log /var/log/dnf5.log /var/log/dnf.log /var/l
   /var/log/postgresql/*.log /var/log/redis/*.log /var/log/samba/log.smbd
   /var/log/unattended-upgrades/unattended-upgrades.log /var/log/pg-*.log)
 more_name() { local n=${1#/var/log/}; echo "${n//\//-}"; }
+
+# Write DIR/extra/tentacle-status.json from key=value pairs (values are text, true/false are booleans).
+tentacle_status() {
+  python3 - "$dir/extra/tentacle-status.json" "$@" <<'PY'
+import json, os, sys
+path, pairs = sys.argv[1], sys.argv[2:]
+try:
+    doc = json.load(open(path))
+except (OSError, ValueError):
+    doc = {}
+for pair in pairs:
+    key, _, val = pair.partition("=")
+    doc[key] = {"true": True, "false": False}.get(val, val)
+tmp = path + ".tmp"
+json.dump(doc, open(tmp, "w"))
+os.replace(tmp, path)
+PY
+}
 
 spawn() { # name command...
   local name=$1
@@ -64,18 +85,42 @@ start)
     >/dev/null 2>"$dir/extra/metrics.err" </dev/null &
   echo $! >"$state/metrics.pid"
   if [[ -n ${PG_TENTACLE_BIN:-} ]]; then
-    spawn tentacle "$PG_TENTACLE_BIN" --mode warn --out "$dir/tentacle.jsonl"
+    # Does the binary run here at all (glibc, architecture)? Say so either way.
+    if tver=$("$PG_TENTACLE_BIN" --version 2>&1); then
+      spawn tentacle "$PG_TENTACLE_BIN" --mode warn --out "$dir/tentacle.jsonl"
+      tentacle_status state=started "version=$tver" "pid=$(cat "$state/tentacle.pid")" "arch=$(uname -m)"
+    else
+      tentacle_status state=cannot_run "error=$(printf '%s' "$tver" | head -n 1 | cut -c1-200)" "arch=$(uname -m)"
+    fi
   fi
   sleep 2
   ;;
 stop)
   sleep 2 # let the last lines arrive
+  tpid=""
+  if [[ -f $state/tentacle.pid ]]; then
+    tpid=$(cat "$state/tentacle.pid")
+    if kill -0 "$tpid" 2>/dev/null; then tentacle_status alive_at_stop=true; else tentacle_status alive_at_stop=false; fi
+  fi
   for pidfile in "$state"/*.pid; do
     [[ -e $pidfile ]] || continue
     pid=$(cat "$pidfile")
     kill "$pid" 2>/dev/null || true
   done
   sleep 1
+  # SIGTERM makes the Tentacle flush what it holds and write it before it exits: wait for that.
+  if [[ -n $tpid ]]; then
+    for _ in $(seq 1 24); do
+      kill -0 "$tpid" 2>/dev/null || break
+      sleep 0.5
+    done
+    if kill -0 "$tpid" 2>/dev/null; then
+      kill -9 "$tpid" 2>/dev/null || true
+      tentacle_status exited_cleanly=false
+    else
+      tentacle_status exited_cleanly=true
+    fi
+  fi
   for f in "${watched_files[@]}"; do
     base=$(basename "$f")
     if [[ -f $f && -f $state/$base.lines ]]; then

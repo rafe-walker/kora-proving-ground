@@ -10,7 +10,8 @@ hold_seconds = 45
 baseline_seconds = 15
 
 [expected]
-playbook = "maintenance_rollback_alert"
+playbook = "gap"
+wanted_playbook = "maintenance_rollback_alert"
 
 [[expected.detection]]
 source = "journal"

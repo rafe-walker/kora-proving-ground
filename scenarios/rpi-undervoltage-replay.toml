@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "rpi_undervoltage"
+playbook = "pi_undervoltage"
+plan = ["record:pi_undervoltage"]
 
 [[expected.detection]]
 source = "kernel"

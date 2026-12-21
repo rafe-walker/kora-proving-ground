@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "openrc_service_crashed"
+plan = ["record:openrc_service_crashed"]
 
 [[expected.detection]]
 source = "file"

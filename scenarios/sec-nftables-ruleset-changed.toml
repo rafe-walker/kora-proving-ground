@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "firewall_rules_changed"
+playbook = "gap"
+wanted_playbook = "firewall_rules_changed"
 
 [[expected.detection]]
 source = "journal"

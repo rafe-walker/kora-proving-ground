@@ -7,6 +7,7 @@ Commands:
   steps ID PHASE             print the steps of setup|inject|repair, NUL separated
   plan [--filter LIST] [--random N] [--seed S]
                              print the GitHub Actions matrix as JSON
+  builds MATRIX_JSON         print the matrix of Tentacle builds (one per architecture) a plan needs
   bundle ID DIR              write truth.json and meta.json into DIR
                              (timestamps and status come from PG_* env vars)
   scrub DIR                  remove runner-environment details from the fetched
@@ -44,6 +45,11 @@ TARGETS = {
 }
 CATEGORIES = {"disk", "memory", "service", "network", "security", "hardware", "hostile"}
 SOURCES = {"journal", "kernel", "docker", "file", "metrics"}
+# An expected playbook is a real name from kora-core, "none" (no action may follow) or "gap".
+# `python3 -m forge.lab_score names` checks the names against the flynnos commit under test.
+PLAYBOOK_NAME = re.compile(r"[a-z][a-z0-9_]{1,63}")
+# A plan step as kora-core prints it: verb, then :arg for each argument (* matches any one argument).
+PLAN_STEP = re.compile(r"[a-z][a-z_]*(:[^\s:]+)*")
 DEFAULTS = {"hold_seconds": 30, "baseline_seconds": 10, "time_limit_s": 300}
 
 # Only documentation ranges and loopback may appear in the catalogue.
@@ -113,8 +119,26 @@ def check():
                 if not isinstance(step, str) or not step.strip():
                     errors.append(f"{where}: empty or non-string step in [{phase}]")
         expected = data.get("expected", {})
-        if not isinstance(expected.get("playbook"), str) or not expected.get("playbook"):
+        pb = expected.get("playbook")
+        if not isinstance(pb, str) or not pb:
             errors.append(f"{where}: [expected] playbook is required")
+        elif pb == "gap":
+            # Kora has no playbook for this fault. Said out loud, never a made-up name (FT-1379).
+            want = expected.get("wanted_playbook")
+            if not isinstance(want, str) or not PLAYBOOK_NAME.fullmatch(want):
+                errors.append(f"{where}: playbook = \"gap\" needs wanted_playbook (the name Kora should have)")
+            if "plan" in expected:
+                errors.append(f"{where}: a gap has no expected plan")
+        elif pb != "none" and not PLAYBOOK_NAME.fullmatch(pb):
+            errors.append(f"{where}: expected playbook {pb!r} must be none, gap or a playbook name (lower case, digits, _)")
+        if pb != "gap" and "wanted_playbook" in expected:
+            errors.append(f"{where}: wanted_playbook only goes with playbook = \"gap\"")
+        if "plan" in expected:
+            plan = expected["plan"]
+            if pb == "none":
+                errors.append(f"{where}: expected plan must be absent when the playbook is none")
+            if not isinstance(plan, list) or not plan or not all(isinstance(x, str) and PLAN_STEP.fullmatch(x) for x in plan):
+                errors.append(f"{where}: expected plan is a list of steps like verb or verb:arg:arg (a * stands for any argument)")
         dets = expected.get("detection", [])
         if not dets:
             errors.append(f"{where}: at least one [[expected.detection]] is required")
@@ -163,6 +187,17 @@ def plan(filter_text, random_n, seed):
     print(json.dumps({"include": include}))
 
 
+def builds(matrix_text):
+    """The Tentacle builds a plan needs: x86_64 for every target but runner-arm, aarch64 for runner-arm."""
+    targets = {item["target"] for item in json.loads(matrix_text)["include"]}
+    include = []
+    if targets - {"runner-arm"}:
+        include.append({"arch": "x86_64", "runs_on": TARGETS["runner"]["runs_on"]})
+    if "runner-arm" in targets:
+        include.append({"arch": "aarch64", "runs_on": TARGETS["runner-arm"]["runs_on"]})
+    print(json.dumps({"include": include}))
+
+
 def bundle(sid, outdir):
     data = get_scenario(sid)
     env = os.environ
@@ -178,6 +213,8 @@ def bundle(sid, outdir):
         "repair_end_utc": env.get("PG_T_REPAIR_END", ""),
         "expected_detections": expected.get("detection", []),
         "expected_playbook": expected.get("playbook", ""),
+        "expected_playbook_wanted": expected.get("wanted_playbook"),
+        "expected_plan": expected.get("plan"),
         "runner_image": {
             "os": env.get("ImageOS", ""),
             "version": env.get("ImageVersion", ""),
@@ -320,6 +357,8 @@ def main(argv):
             else:
                 sys.exit(f"unknown flag {flag}")
         plan(filt, rnd, seed)
+    elif cmd == "builds":
+        builds(argv[2])
     elif cmd == "bundle":
         bundle(argv[2], argv[3])
     elif cmd == "scrub":

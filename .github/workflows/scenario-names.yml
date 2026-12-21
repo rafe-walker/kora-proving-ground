@@ -1,0 +1,46 @@
+name: scenario-names
+
+# A scenario must expect a playbook that exists in Kora (FT-1379). This checks every
+# scenarios/*.toml against the playbooks at the head of flynnos main: a name that does not
+# exist fails, and so does a "gap" whose wanted playbook now exists. The scenarios workflow
+# runs the same check at the commit it tests. Only reads public files; no secret.
+on:
+  pull_request:
+    paths:
+      - "scenarios/**"
+      - "forge/lab_score.py"
+      - ".github/workflows/scenario-names.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: ref
+        uses: ./.github/actions/flynnos-ref
+        with:
+          pins: forge/pins.json
+          job: scenario-names
+          ref-input: main
+      - name: Check out the playbooks of flynnos
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.ref.outputs.flynnos_repo }}
+          ref: ${{ steps.ref.outputs.flynnos_commit }}
+          path: flynnos-src
+          persist-credentials: false
+          sparse-checkout: |
+            crates/kora-core/playbooks
+            crates/kora-core/src/pack.rs
+          sparse-checkout-cone-mode: false
+      - name: Every expected playbook exists
+        env:
+          SHA: ${{ steps.ref.outputs.flynnos_commit }}
+        run: python3 -m forge.lab_score names --flynnos-src flynnos-src --flynnos-sha "$SHA"

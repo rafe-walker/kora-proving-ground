@@ -8,7 +8,8 @@ baseline_seconds = 15
 packages = ["nginx"]
 
 [expected]
-playbook = "upstream_timeout"
+playbook = "gap"
+wanted_playbook = "upstream_timeout"
 
 [[expected.detection]]
 source = "file"

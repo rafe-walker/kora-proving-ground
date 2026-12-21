@@ -9,6 +9,7 @@ baseline_seconds = 15
 
 [expected]
 playbook = "timer_missed"
+plan = ["record:timer_missed"]
 
 [[expected.detection]]
 source = "journal"

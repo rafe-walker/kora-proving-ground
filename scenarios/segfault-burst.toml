@@ -7,7 +7,8 @@ hold_seconds = 5
 baseline_seconds = 10
 
 [expected]
-playbook = "process_segfault"
+playbook = "segfault_burst"
+plan = ["record:segfault_burst"]
 
 [[expected.detection]]
 source = "kernel"

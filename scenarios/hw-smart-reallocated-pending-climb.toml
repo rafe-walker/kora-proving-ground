@@ -9,6 +9,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "smart_worsening"
+plan = ["record:smart_worsening"]
 
 [[expected.detection]]
 source = "journal"

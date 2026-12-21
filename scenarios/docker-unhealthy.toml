@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "container_unhealthy"
+plan = ["restart_container:pg-unhealthy", "verify:container_healthy:pg-unhealthy"]
 
 [[expected.detection]]
 source = "docker"

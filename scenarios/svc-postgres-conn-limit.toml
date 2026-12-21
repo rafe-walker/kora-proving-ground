@@ -8,7 +8,8 @@ baseline_seconds = 10
 packages = ["postgresql"]
 
 [expected]
-playbook = "postgres_too_many_connections"
+playbook = "gap"
+wanted_playbook = "postgres_too_many_connections"
 
 [[expected.detection]]
 source = "file"

@@ -9,7 +9,8 @@ hold_seconds = 30
 baseline_seconds = 15
 
 [expected]
-playbook = "app_database_locked"
+playbook = "gap"
+wanted_playbook = "app_database_locked"
 
 [[expected.detection]]
 source = "journal"

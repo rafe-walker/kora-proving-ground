@@ -9,7 +9,8 @@ hold_seconds = 90
 baseline_seconds = 15
 
 [expected]
-playbook = "qbit_webui_unresponsive"
+playbook = "gap"
+wanted_playbook = "qbit_webui_unresponsive"
 
 [[expected.detection]]
 source = "docker"

@@ -7,7 +7,8 @@ hold_seconds = 20
 baseline_seconds = 10
 
 [expected]
-playbook = "fstab_emergency_mode"
+playbook = "gap"
+wanted_playbook = "fstab_emergency_mode"
 
 [[expected.detection]]
 source = "journal"

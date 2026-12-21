@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "disk_io_errors"
+plan = ["record:disk_io_errors"]
 
 [[expected.detection]]
 source = "kernel"

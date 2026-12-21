@@ -9,6 +9,7 @@ packages = ["stress-ng"]
 
 [expected]
 playbook = "oom_kill"
+plan = ["record:oom_kill"]
 
 [[expected.detection]]
 source = "kernel"

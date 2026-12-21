@@ -8,6 +8,7 @@ baseline_seconds = 10
 
 [expected]
 playbook = "new_sudo_user"
+plan = ["record:new_sudo_user"]
 
 [[expected.detection]]
 source = "journal"

@@ -6,3 +6,6 @@ flynnos-src/
 forge/scrubber/target/
 forge-out/
 __pycache__/
+
+# stray run output from an unexpanded shell variable
+/$D*/

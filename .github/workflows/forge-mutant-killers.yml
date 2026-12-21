@@ -224,20 +224,32 @@ jobs:
           # --timeout also limits the unmutated baseline, which took 60 s on a cold slow runner
           # (FT-1299: "flynnos did not build"). So a baseline that only timed out is run again with a
           # longer limit; the log is kept in baseline-run.log to tell the two apart.
+          # $1 is the per-mutant --timeout, $2 the seconds this run may use. The first run and the
+          # rerun share one budget of CAP_MIN minutes, so both together stay inside the job's
+          # timeout-minutes (cap + 2 min kill grace + checkout, build and upload, well under 75).
           run_mutants() {
-            timeout --signal=INT --kill-after=120 "${CAP_MIN}m" \
+            timeout --signal=INT --kill-after=120 "${2}s" \
               "${limit[@]}" cargo mutants "${args[@]}" --jobs 2 --copy-vcs true --cargo-arg=--locked \
               --timeout "$1" --build-timeout 300 --output ../mutants-run 2>&1 | tee ../baseline-run.log
             return "${PIPESTATUS[0]}"
           }
-          run_mutants 60
+          budget=$(( CAP_MIN * 60 ))
+          t0=$SECONDS
+          run_mutants 60 "$budget"
           code=$?
           if [ "$code" = 4 ] && (cd .. && python3 -m forge.mutants.baseline baseline-run.log); then
-            echo "::warning::the baseline tests only timed out at 60 s; running the shard again with 300 s"
-            run_mutants 300
-            code=$?
-            if [ "$code" = 4 ] && (cd .. && python3 -m forge.mutants.baseline baseline-run.log); then
+            left=$(( budget - (SECONDS - t0) ))
+            if [ "$left" -lt 480 ]; then
+              # the 300 s baseline plus some mutants no longer fits in the cap
+              echo "::warning::the baseline timed out at 60 s and only ${left} s of the cap is left; not rerunning"
               code=baseline_timeout
+            else
+              echo "::warning::the baseline tests only timed out at 60 s; running the shard again with 300 s (${left} s left of the cap)"
+              run_mutants 300 "$left"
+              code=$?
+              if [ "$code" = 4 ] && (cd .. && python3 -m forge.mutants.baseline baseline-run.log); then
+                code=baseline_timeout
+              fi
             fi
           fi
           set -e
@@ -521,7 +533,7 @@ jobs:
                 --tasks mut-in/tasks.jsonl --candidates "${cands[@]}" --gen-meta "${meta[@]}" \
                 --smoke smoke-src --smoke-commit "$SMOKE_COMMIT" --src flynnos-src \
                 --work "$RUNNER_TEMP/work" --target-dir "$RUNNER_TEMP/target" \
-                --mutants-summary mut-in/mutants-summary.json --files "$FILES" \
+                --mutants-summary mut-in/mutants-summary.json --merge-summary mut-in/merge-summary.json --files "$FILES" \
                 --flynnos-commit "$FLYNNOS_COMMIT" --run-id "$RUN_ID" --deadline-minutes 110 \
                 --out forge-out
           cat forge-out/board.md >> "$GITHUB_STEP_SUMMARY"

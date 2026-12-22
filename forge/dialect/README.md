@@ -16,7 +16,13 @@ could make a playbook go blind. This job measures that.
    timestamp and host, a different locale style). Output is data only.
 3. **judge** (x64, no model): a rewrite must keep at least half of the original's
    numbers, device names and paths (fidelity gate, so it still reports the same
-   fault). Then the real matcher decides: **detected** means the seed's playbook is
+   fault). A second, **context gate** (`context.json`) drops a rewrite that lost all
+   the tool words of its playbook (for example `openrc`, `rc-service`, `init.d` for the
+   OpenRC playbooks, `apk`, `apkindex`, `alpine` for the Alpine ones): "Critical error:
+   application crashed" is no longer an OpenRC fault, so Kora rightly ignores it. These
+   are counted separately as `context_dropped` on the board and are never misses. Only
+   playbooks listed in `context.json` are gated; add one only when its seeds carry a
+   clear tool word. Then the real matcher decides: **detected** means the seed's playbook is
    among the playbooks that match. The label is known by construction, so a miss is a
    recorded weakness. Score per playbook is the detected share with a Wilson interval,
    plus the weakest style and the list of brittle rewrites.

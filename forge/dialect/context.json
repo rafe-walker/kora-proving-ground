@@ -1,0 +1,11 @@
+{
+  "note": "Per playbook: words of which a rewrite must keep at least one (case-insensitive), or it no longer reads as a fault of that tool and is gated out as context_dropped, never counted as a miss. Playbooks not listed are not gated. Add one only when its seeds carry a clear tool word.",
+  "playbooks": {
+    "openrc_service_crashed": ["openrc", "rc-service", "rc-status", "supervise-daemon", "init.d"],
+    "openrc_respawn_loop": ["openrc", "rc-service", "rc-status", "supervise-daemon", "init.d"],
+    "apk_untrusted_key": ["apk", "apkindex", "alpine"],
+    "alpine_pkg_missing": ["apk", "apkindex", "alpine"],
+    "dpkg_interrupted": ["dpkg"],
+    "kvmd_down": ["kvmd"]
+  }
+}

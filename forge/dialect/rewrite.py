@@ -1,10 +1,13 @@
 """Prompts and cleaning for job D: rewrites of a known fault line."""
+import json
 import re
+from pathlib import Path
 
 SYSTEM = ("You know how Linux software words its log messages across versions and distributions. "
           "Reply with the rewritten log messages only, one per line, with no numbering and no commentary.")
 
 ANCHOR = re.compile(r"[A-Za-z0-9_./:#-]*\d[A-Za-z0-9_./:#-]*|/[\w.-]{2,}(?:/[\w.-]+)*")
+CONTEXT = json.loads((Path(__file__).resolve().parent / "context.json").read_text(encoding="utf-8"))["playbooks"]
 BULLET = re.compile(r"^\s*(?:[-*>]+|\d+[.)])\s*")
 
 
@@ -42,3 +45,15 @@ def keeps_facts(rewrite, seed, share=0.5):
         return True
     kept = sum(1 for x in a if x in rewrite)
     return kept >= max(1, int(len(a) * share + 0.999))
+
+
+def keeps_context(rewrite, playbook):
+    """Context gate: a rewrite of a playbook that has context words must still
+    carry at least one of them (case-insensitive), otherwise it is no longer a
+    fault of that tool (a bare "application crashed" is not an OpenRC fault)
+    and must not count as a miss. Playbooks without an entry are not gated."""
+    words = CONTEXT.get(playbook)
+    if not words:
+        return True
+    low = rewrite.lower()
+    return any(w.lower() in low for w in words)

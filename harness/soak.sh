@@ -125,17 +125,19 @@ while :; do
       ;;
     1) name=oneshot_job_finished
       mark work_start "$name"
-      systemd-run --quiet --wait --unit "pg-oneshot-$piece" /bin/sh -c 'sleep 3; exit 0' >>"$dir/extra/oneshot.log" 2>&1 || true
+      # a non-zero systemd-run (the unit failed or could not start) marks the piece "not run"
+      systemd-run --quiet --wait --unit "pg-oneshot-$piece" /bin/sh -c 'sleep 3; exit 0' >>"$dir/extra/oneshot.log" 2>&1 || ran_ok=0
       ;;
     2) name=self_update_standin
       mark work_start "$name"
-      systemd-run --quiet --wait --unit "pg-tentacle-update-$piece" /bin/sh -c 'systemctl restart pg-standin.service' >>"$dir/extra/update.log" 2>&1 || true
+      systemd-run --quiet --wait --unit "pg-tentacle-update-$piece" /bin/sh -c 'systemctl restart pg-standin.service' >>"$dir/extra/update.log" 2>&1 || ran_ok=0
       ;;
     *) name=drive_unmounted_on_purpose
       mark work_start "$name"
-      umount /mnt/pg-ondemand >>"$dir/extra/umount.log" 2>&1 || true
+      # a failed umount or a failed remount means the piece did not happen: "not run", never "quiet"
+      umount /mnt/pg-ondemand >>"$dir/extra/umount.log" 2>&1 || ran_ok=0
       sleep 20
-      mount -o loop "$work/ondemand.img" /mnt/pg-ondemand >>"$dir/extra/umount.log" 2>&1 || true
+      mount -o loop "$work/ondemand.img" /mnt/pg-ondemand >>"$dir/extra/umount.log" 2>&1 || ran_ok=0
       ;;
     esac
     piece=$((piece + 1))

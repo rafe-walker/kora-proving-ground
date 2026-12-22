@@ -30,6 +30,7 @@ SCHEMA = 1
 FORMAT = "kora-proving-ground-soak-score"
 GRACE_MS = 120_000
 WARMUP_MIN = 10
+SILENT_MIN = 10   # a Tentacle whose last sign of life is older than this at the stop went silent
 SLOW = "/mnt/pg-slowfill"
 SAW = "/mnt/pg-sawtooth"
 TREND = "disk_filling_trend"
@@ -63,6 +64,17 @@ def about(plan, mount):
 
 def sample_count_of(events, mount):
     return sum(1 for e in events if (e.get("fields") or {}).get("mount") == mount and (e.get("fields") or {}).get("sample") == "disk")
+
+
+def last_sign_of_life(path, events, plans):
+    """The latest time (ms) of any event, plan or heartbeat that carries one; None when none does."""
+    times = [e.get("time_ms") for e in events] + [(w.get("trigger") or {}).get("time_ms", w.get("at_ms")) for w in plans]
+    for obj in read_lines(path) or []:
+        if isinstance(obj, dict) and obj.get("kind") == "heartbeat":
+            times.append(obj.get("time_ms", obj.get("at_ms")))
+            times.append((obj.get("heartbeat") or {}).get("time_ms") if isinstance(obj.get("heartbeat"), dict) else None)
+    times = [t for t in times if isinstance(t, (int, float))]
+    return max(times) if times else None
 
 
 def score(bundle, flynnos_sha="", noise=None):
@@ -109,8 +121,13 @@ def score(bundle, flynnos_sha="", noise=None):
         real.append((pb, when, w))
     startup = [p for p in real if p[1] < warm_end]
     after = [p for p in real if p[1] >= warm_end]
-    killed = (bundle / "extra" / "tentacle.exited_cleanly").read_text().strip() == "false" if (bundle / "extra" / "tentacle.exited_cleanly").exists() else False
-    died = (bundle / "extra" / "tentacle.alive_at_stop").read_text().strip() == "dead" if (bundle / "extra" / "tentacle.alive_at_stop").exists() else False
+    # Once the run has stopped the harness must have written both state files; a missing one is unknown, so it counts as died.
+    has_stop = any(t.get("kind") == "stop" for t in timeline)
+    alive_f, clean_f = bundle / "extra" / "tentacle.alive_at_stop", bundle / "extra" / "tentacle.exited_cleanly"
+    state_missing = has_stop and not (alive_f.exists() and clean_f.exists())
+    killed = clean_f.read_text().strip() == "false" if clean_f.exists() else False
+    died = alive_f.read_text().strip() == "dead" if alive_f.exists() else False
+    died = died or state_missing
     doc["minutes"] = meta.get("minutes")
     # a dead, silent or cut-short run must never score "quiet" (a Tentacle that said nothing is not a quiet one)
     why = []
@@ -119,7 +136,10 @@ def score(bundle, flynnos_sha="", noise=None):
     if beats == 0:
         why.append("the Tentacle sent no heartbeats")
     if died or killed:
-        why.append("the Tentacle died or had to be killed")
+        why.append("the Tentacle died or had to be killed" + (" (no record of its state at stop)" if state_missing else ""))
+    last = last_sign_of_life(bundle / "tentacle.jsonl", events, plans)
+    if last is not None and stop - last > SILENT_MIN * 60_000:
+        why.append(f"the Tentacle went silent {round((stop - last) / 60_000, 1)} minutes before the stop")
     want = meta.get("minutes")
     if isinstance(want, (int, float)) and want > 0 and (stop - start) / 60_000 < 0.9 * want:
         why.append(f"the run lasted {round((stop - start) / 60_000, 1)} of {want} minutes")

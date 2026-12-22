@@ -47,6 +47,8 @@ def bundle(root, lines, works=(), minutes=130, stop_at=None):
     end = minutes if stop_at is None else stop_at
     tl += [{"kind": "stop", "name": "tentacle", "at_utc": iso(minute(end))}, {"kind": "end", "name": "soak", "at_utc": iso(minute(end))}]
     (b / "soak-timeline.jsonl").write_text("".join(json.dumps(x) + "\n" for x in tl))
+    (b / "extra" / "tentacle.alive_at_stop").write_text("alive\n")
+    (b / "extra" / "tentacle.exited_cleanly").write_text("true\n")
     (b / "tentacle.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
     return b
 
@@ -59,7 +61,7 @@ class Soak(unittest.TestCase):
     def run_(self, lines, works=(), noise=None, raw=False, **kw):
         # a healthy run has a heartbeat and has sampled at least one soak disk; raw=True leaves the lines as given
         if not raw:
-            lines = [{"kind": "heartbeat"}] + list(lines)
+            lines = [{"kind": "heartbeat", "time_ms": minute(125)}] + list(lines)
             if not any((l.get("event") or {}).get("fields", {}).get("sample") == "disk" for l in lines):
                 lines.append(disk_event(minute(20), S.SAW))
         return S.score(bundle(self.tmp.name, lines, works, **kw), "a" * 40, noise=noise or set())
@@ -88,7 +90,7 @@ class Soak(unittest.TestCase):
         self.assertIn("no events", d["reason"])
 
     def test_zero_heartbeats_is_invalid(self):
-        d = self.run_([disk_event(minute(20), S.SLOW)], raw=True)
+        d = self.run_([disk_event(minute(125), S.SLOW)], raw=True)
         self.assertEqual(d["outcome"], "invalid_run")
         self.assertIn("heartbeats", d["reason"])
 
@@ -97,11 +99,36 @@ class Soak(unittest.TestCase):
             with self.subTest(name):
                 tmp = tempfile.TemporaryDirectory()
                 self.addCleanup(tmp.cleanup)
-                b = bundle(tmp.name, [{"kind": "heartbeat"}, disk_event(minute(20), S.SLOW)])
+                b = bundle(tmp.name, [{"kind": "heartbeat", "time_ms": minute(125)}, disk_event(minute(20), S.SLOW)])
                 (b / "extra" / ("tentacle." + name)).write_text(val + "\n")
                 d = S.score(b, "a" * 40, noise=set())
                 self.assertEqual(d["outcome"], "invalid_run")
                 self.assertIn("died or had to be killed", d["reason"])
+
+    def test_the_state_files_missing_after_stop_is_invalid(self):
+        for name in ("alive_at_stop", "exited_cleanly"):
+            with self.subTest(name):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                b = bundle(tmp.name, [{"kind": "heartbeat", "time_ms": minute(125)}, disk_event(minute(125), S.SLOW)])
+                (b / "extra" / ("tentacle." + name)).unlink()
+                d = S.score(b, "a" * 40, noise=set())
+                self.assertEqual(d["outcome"], "invalid_run")
+                self.assertIn("no record of its state", d["reason"])
+
+    def test_a_tentacle_that_goes_silent_mid_run_is_invalid(self):
+        d = self.run_([{"kind": "heartbeat", "time_ms": minute(60)}, disk_event(minute(60), S.SLOW)], raw=True)   # last sign at 60 of 130
+        self.assertEqual(d["outcome"], "invalid_run")
+        self.assertIn("went silent", d["reason"])
+        self.tmp.cleanup()
+        self.tmp = tempfile.TemporaryDirectory()
+        ok = self.run_([{"kind": "heartbeat", "time_ms": minute(125)}, disk_event(minute(60), S.SLOW)], raw=True)
+        self.assertEqual(ok["outcome"], "scored")
+
+    def test_sawtooth_is_unseen_when_only_the_slow_disk_was_sampled(self):
+        d = self.run_([disk_event(minute(20), S.SLOW)])
+        self.assertEqual(d["sawtooth"]["outcome"], "unseen")
+        self.assertEqual(d["slowfill"]["outcome"], "missed")
 
     def test_a_short_run_is_invalid(self):
         d = self.run_([disk_event(minute(20), S.SLOW)], stop_at=100)   # 100 of 130 minutes

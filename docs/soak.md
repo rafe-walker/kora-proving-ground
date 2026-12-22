@@ -23,11 +23,20 @@ the two soak disks is judged only by the slow fill and sawtooth rules, never as 
 
 ## soak-score.json (format `kora-proving-ground-soak-score`, schema 1)
 
-`outcome` is `scored` or `invalid_run`. When scored: `minutes`, `tentacle` (version, events, plans, heartbeats,
+`outcome` is `scored` or `invalid_run`. A dead, silent or cut-short run is never scored "quiet": it is `invalid_run`
+with a `reason` (joined with `; `) when any of these holds: the Tentacle wrote no events; it sent no heartbeats; it
+died or had to be killed, or `extra/tentacle.alive_at_stop` / `extra/tentacle.exited_cleanly` is missing after the stop
+(unknown counts as died); its last event, plan or heartbeat is more than 10 minutes before the stop (it went silent);
+the run lasted under 90% of its `minutes`; or neither soak disk was ever sampled. The timeline or `tentacle.jsonl` missing
+is also `invalid_run`. When scored: `minutes`, `tentacle` (version, events, plans, heartbeats,
 died, had_to_be_killed), `startup_plans`, `startup_playbooks`, `runner_noise_plans`, `slowfill`
 (`outcome` caught/missed/unseen, `samples`, `minutes_after_fill_start`, `actions`), `sawtooth`
 (`outcome` quiet/false_alarm/unseen, `samples`, `trend_plans`), `own_work` (list of `name`, `at_min`,
-`outcome` quiet/false_alarm, `plans`), `quiet` (`outcome`, `plans`, `playbooks`, `at_min`) and `totals`.
+`outcome` quiet/false_alarm/not_run, `plans`), `quiet` (`outcome`, `plans`, `playbooks`, `at_min`) and `totals`.
+
+A piece of our own work whose command failed (apt update, install or remove; `systemd-run` returning non-zero; a failed
+`umount` or remount) is marked `"ran":false` on its `work_end` and scored `not_run`: it proves nothing, so it is never
+`quiet`. `totals.own_work_not_run_pieces` counts them.
 
 ## Limits worth knowing
 

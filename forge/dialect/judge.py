@@ -43,7 +43,7 @@ def score(seeds, replies, matcher):
     """Pure scoring: replies are dicts with playbook, style, model, raw."""
     by_pb = {s["playbook"]: s for s in seeds}
     items, meta = [], {}
-    stats = {"replies": len(replies), "candidates": 0, "gated_out": 0, "scored": 0}
+    stats = {"replies": len(replies), "candidates": 0, "gated_out": 0, "context_dropped": 0, "scored": 0}
     for ri, r in enumerate(replies):
         seed = by_pb.get(r["playbook"])
         if not seed:
@@ -52,6 +52,9 @@ def score(seeds, replies, matcher):
             stats["candidates"] += 1
             if not RW.keeps_facts(text, seed):
                 stats["gated_out"] += 1
+                continue
+            if not RW.keeps_context(text, seed["playbook"]):
+                stats["context_dropped"] += 1
                 continue
             sid = f"r{ri}c{ci}"
             items.append(M.item(seed, sid, text))
@@ -83,7 +86,8 @@ def board_md(board):
     s = board["stats"]
     out = ["# Forge job D: dialect fuzzing", "",
            f"Run {board['run_id']}. Kora: kora-core `{board['flynnos_commit'][:12]}`. Models: {', '.join(board['models'])}.", "",
-           f"{s['scored']} rewrites scored ({s['candidates']} proposed, {s['gated_out']} dropped by the fidelity gate). "
+           f"{s['scored']} rewrites scored ({s['candidates']} proposed, {s['gated_out']} dropped by the fidelity gate, "
+           f"{s.get('context_dropped', 0)} dropped by the context gate: they lost the tool words of their playbook and are not misses). "
            f"Overall robustness **{pct(board['overall'])}** ({pct(board['overall_lo'])} to {pct(board['overall_hi'])} at 95%, n={s['scored']}).", "",
            "| playbook | rewrites | still detected | robustness (95% interval) | weakest style |",
            "| --- | --- | --- | --- | --- |"]

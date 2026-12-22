@@ -35,14 +35,17 @@ def disk_event(at, mount):
                                         "fields": {"sample": "disk", "mount": mount, "used_pct": "50"}}}
 
 
-def bundle(root, lines, works=(), minutes=130):
+def bundle(root, lines, works=(), minutes=130, stop_at=None):
     b = Path(root) / "b"
     (b / "extra").mkdir(parents=True)
     tl = [{"kind": "start", "name": "tentacle", "at_utc": iso(T0), "version": "tentacle 0.3.99", "minutes": minutes},
           {"kind": "phase", "name": "slowfill_start", "at_utc": iso(minute(10))}]
-    for name, a, z in works:
-        tl += [{"kind": "work_start", "name": name, "at_utc": iso(minute(a))}, {"kind": "work_end", "name": name, "at_utc": iso(minute(z))}]
-    tl += [{"kind": "stop", "name": "tentacle", "at_utc": iso(minute(minutes))}, {"kind": "end", "name": "soak", "at_utc": iso(minute(minutes))}]
+    for w in works:
+        name, a, z = w[:3]
+        tl += [{"kind": "work_start", "name": name, "at_utc": iso(minute(a))},
+               dict({"kind": "work_end", "name": name, "at_utc": iso(minute(z))}, **(w[3] if len(w) > 3 else {}))]
+    end = minutes if stop_at is None else stop_at
+    tl += [{"kind": "stop", "name": "tentacle", "at_utc": iso(minute(end))}, {"kind": "end", "name": "soak", "at_utc": iso(minute(end))}]
     (b / "soak-timeline.jsonl").write_text("".join(json.dumps(x) + "\n" for x in tl))
     (b / "tentacle.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
     return b
@@ -53,8 +56,13 @@ class Soak(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def run_(self, lines, works=(), noise=None):
-        return S.score(bundle(self.tmp.name, lines, works), "a" * 40, noise=noise or set())
+    def run_(self, lines, works=(), noise=None, raw=False, **kw):
+        # a healthy run has a heartbeat and has sampled at least one soak disk; raw=True leaves the lines as given
+        if not raw:
+            lines = [{"kind": "heartbeat"}] + list(lines)
+            if not any((l.get("event") or {}).get("fields", {}).get("sample") == "disk" for l in lines):
+                lines.append(disk_event(minute(20), S.SAW))
+        return S.score(bundle(self.tmp.name, lines, works, **kw), "a" * 40, noise=noise or set())
 
     def test_quiet_with_both_disks_sampled(self):
         d = self.run_([disk_event(minute(20), S.SLOW), disk_event(minute(20), S.SAW)])
@@ -72,7 +80,45 @@ class Soak(unittest.TestCase):
         self.assertEqual(d["quiet"]["outcome"], "quiet")     # trend plans about the two disks are not quiet-machine plans
 
     def test_unseen_when_the_disk_was_never_sampled(self):
-        self.assertEqual(self.run_([])["slowfill"]["outcome"], "unseen")
+        self.assertEqual(self.run_([disk_event(minute(20), S.SAW)])["slowfill"]["outcome"], "unseen")
+
+    def test_empty_tentacle_file_is_invalid_not_quiet(self):
+        d = self.run_([], raw=True)
+        self.assertEqual(d["outcome"], "invalid_run")
+        self.assertIn("no events", d["reason"])
+
+    def test_zero_heartbeats_is_invalid(self):
+        d = self.run_([disk_event(minute(20), S.SLOW)], raw=True)
+        self.assertEqual(d["outcome"], "invalid_run")
+        self.assertIn("heartbeats", d["reason"])
+
+    def test_a_dead_or_killed_tentacle_is_invalid(self):
+        for name, val in (("alive_at_stop", "dead"), ("exited_cleanly", "false")):
+            with self.subTest(name):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                b = bundle(tmp.name, [{"kind": "heartbeat"}, disk_event(minute(20), S.SLOW)])
+                (b / "extra" / ("tentacle." + name)).write_text(val + "\n")
+                d = S.score(b, "a" * 40, noise=set())
+                self.assertEqual(d["outcome"], "invalid_run")
+                self.assertIn("died or had to be killed", d["reason"])
+
+    def test_a_short_run_is_invalid(self):
+        d = self.run_([disk_event(minute(20), S.SLOW)], stop_at=100)   # 100 of 130 minutes
+        self.assertEqual(d["outcome"], "invalid_run")
+        self.assertIn("100.0 of 130", d["reason"])
+
+    def test_neither_disk_sampled_is_invalid(self):
+        d = self.run_([{"kind": "heartbeat"}, {"kind": "event", "event": {"time_ms": minute(5), "message": "x", "fields": {}}}], raw=True)
+        self.assertEqual(d["outcome"], "invalid_run")
+        self.assertIn("either soak disk", d["reason"])
+
+    def test_a_piece_that_did_not_run_is_not_quiet(self):
+        d = self.run_([], works=[("apt_install_remove", 45, 46, {"ran": False}), ("oneshot_job_finished", 60, 61)])
+        names = {w["name"]: w["outcome"] for w in d["own_work"]}
+        self.assertEqual(names, {"apt_install_remove": "not_run", "oneshot_job_finished": "quiet"})
+        self.assertEqual(d["totals"]["own_work_not_run_pieces"], 1)
+        self.assertIn("1 of 2 pieces quiet (1 not run)", S.render(d))
 
     def test_a_plan_inside_a_piece_of_work_is_that_pieces_false_alarm(self):
         d = self.run_([plan("unit_failed", minute(31), "x")], works=[("oneshot_job_finished", 30, 30.5), ("apt_install_remove", 45, 46)])

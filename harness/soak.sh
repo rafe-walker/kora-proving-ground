@@ -111,11 +111,17 @@ while :; do
   # our own routine work, one piece every 15 minutes from minute 15 (not in the last 15)
   if [[ $m -ge 15 && $m -le $((minutes - 15)) && $((m % 15)) -eq 0 && $m -ne $last_piece ]]; then
     last_piece=$m
+    ran_ok=1
     case $((piece % 4)) in
     0) name=apt_install_remove
       mark work_start "$name"
-      (DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends hello >>"$dir/extra/apt.log" 2>&1 &&
-        DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq hello >>"$dir/extra/apt.log" 2>&1) || true
+      # a failed update, install or remove means the piece did not happen: it is marked "not run", never "quiet"
+      if ! (export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq &&
+          apt-get install -y -qq --no-install-recommends hello &&
+          apt-get remove -y -qq hello) >>"$dir/extra/apt.log" 2>&1; then
+        ran_ok=0
+      fi
       ;;
     1) name=oneshot_job_finished
       mark work_start "$name"
@@ -133,7 +139,7 @@ while :; do
       ;;
     esac
     piece=$((piece + 1))
-    mark work_end "$name"
+    if [[ $ran_ok -eq 1 ]]; then mark work_end "$name"; else mark work_end "$name" '"ran":false'; fi
   fi
   sleep 5
 done

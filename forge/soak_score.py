@@ -61,6 +61,10 @@ def about(plan, mount):
     return mount in text
 
 
+def sample_count_of(events, mount):
+    return sum(1 for e in events if (e.get("fields") or {}).get("mount") == mount and (e.get("fields") or {}).get("sample") == "disk")
+
+
 def score(bundle, flynnos_sha="", noise=None):
     bundle = Path(bundle)
     noise = L.load_noise() if noise is None else noise
@@ -88,7 +92,7 @@ def score(bundle, flynnos_sha="", noise=None):
             open_[t["name"]] = utc_ms(t["at_utc"])
         elif t.get("kind") == "work_end" and t.get("name") in open_:
             a = open_.pop(t["name"])
-            pieces.append(OrderedDict(name=t["name"], start_ms=a, end_ms=utc_ms(t["at_utc"])))
+            pieces.append(OrderedDict(name=t["name"], start_ms=a, end_ms=utc_ms(t["at_utc"]), ran=t.get("ran", True) is not False))
     fill_start = next((utc_ms(t["at_utc"]) for t in timeline if t.get("kind") == "phase" and t.get("name") == "slowfill_start"), warm_end)
 
     real, noise_n, novel = [], 0, 0
@@ -108,6 +112,23 @@ def score(bundle, flynnos_sha="", noise=None):
     killed = (bundle / "extra" / "tentacle.exited_cleanly").read_text().strip() == "false" if (bundle / "extra" / "tentacle.exited_cleanly").exists() else False
     died = (bundle / "extra" / "tentacle.alive_at_stop").read_text().strip() == "dead" if (bundle / "extra" / "tentacle.alive_at_stop").exists() else False
     doc["minutes"] = meta.get("minutes")
+    # a dead, silent or cut-short run must never score "quiet" (a Tentacle that said nothing is not a quiet one)
+    why = []
+    if not events:
+        why.append("the Tentacle wrote no events")
+    if beats == 0:
+        why.append("the Tentacle sent no heartbeats")
+    if died or killed:
+        why.append("the Tentacle died or had to be killed")
+    want = meta.get("minutes")
+    if isinstance(want, (int, float)) and want > 0 and (stop - start) / 60_000 < 0.9 * want:
+        why.append(f"the run lasted {round((stop - start) / 60_000, 1)} of {want} minutes")
+    if sample_count_of(events, SLOW) == 0 and sample_count_of(events, SAW) == 0:
+        why.append("the Tentacle never sampled either soak disk")
+    if why:
+        doc["outcome"] = "invalid_run"
+        doc["reason"] = "; ".join(why)
+        return doc
     doc["tentacle"] = OrderedDict(version=str(meta.get("version", ""))[:40], events=len(events), plans=len(plans),
                                   heartbeats=beats, unreadable_lines=bad, died=died, had_to_be_killed=killed)
     doc["runner_noise_plans"] = noise_n
@@ -141,6 +162,9 @@ def score(bundle, flynnos_sha="", noise=None):
     works = []
     for pc in pieces:
         lo, hi = pc["start_ms"], pc["end_ms"] + GRACE_MS
+        if not pc["ran"]:   # the work itself failed (for example apt could not install): it proves nothing
+            works.append(OrderedDict(name=pc["name"], at_min=round((lo - start) / 60_000, 1), outcome="not_run", plans={}))
+            continue
         hit = [p for p in after if lo <= p[1] <= hi and not (p[0] == TREND and (about(p[2], SLOW) or about(p[2], SAW)))]
         owned.update(id(p) for p in hit)
         works.append(OrderedDict(name=pc["name"], at_min=round((lo - start) / 60_000, 1),
@@ -154,6 +178,7 @@ def score(bundle, flynnos_sha="", noise=None):
         quiet_false_alarm_plans=len(rest),
         own_work_pieces=len(works),
         own_work_false_alarm_pieces=sum(1 for w in works if w["outcome"] == "false_alarm"),
+        own_work_not_run_pieces=sum(1 for w in works if w["outcome"] == "not_run"),
         slowfill=sf["outcome"], sawtooth=sw["outcome"],
         startup_plans=len(startup), runner_noise_plans=noise_n)
     doc["outcome"] = "scored"
@@ -169,7 +194,7 @@ def render(d):
            f"flynnos `{(d.get('flynnos_sha') or 'unknown')[:12]}`, {d['tentacle']['version']}. Plans in the first 10 minutes are start-up plans.",
            "",
            f"- **quiet machine:** {'quiet' if not t['quiet_false_alarm_plans'] else str(t['quiet_false_alarm_plans']) + ' false-alarm plans ' + str(d['quiet']['playbooks'])}",
-           f"- **our own work:** {t['own_work_pieces'] - t['own_work_false_alarm_pieces']} of {t['own_work_pieces']} pieces quiet",
+           f"- **our own work:** {sum(1 for w in d['own_work'] if w['outcome'] == 'quiet')} of {t['own_work_pieces']} pieces quiet" + (f" ({t['own_work_not_run_pieces']} not run)" if t['own_work_not_run_pieces'] else ""),
            f"- **slow fill:** {d['slowfill']['outcome']}" + (f" ({d['slowfill']['minutes_after_fill_start']} min after the fill started)" if d['slowfill']['outcome'] == 'caught' else f" ({d['slowfill'].get('reason', '')})"),
            f"- **sawtooth:** {d['sawtooth']['outcome']} ({d['sawtooth']['trend_plans']} trend plans)",
            f"- start-up plans {t['startup_plans']}; runner noise plans {t['runner_noise_plans']} (left out of the above)",
